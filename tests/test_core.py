@@ -161,7 +161,9 @@ def test_絞り込み_種類_期間_差出人_添付_検索できない書類(co
     assert [r["title"] for r in idx.search("理事会", date_from="2026-11-01", date_to="2026-11-30")] == ["第6回理事会のご案内"]
     assert idx.search("理事会", date_from="2026-12-01") == [] or all(r["kind"] != "メール" for r in idx.search("理事会", date_from="2026-12-01"))
     assert [r["title"] for r in idx.search("理事会", sender="yamada")] == ["第6回理事会のご案内"]
-    assert sorted(r["title"] for r in idx.search("修繕", has_attach=True)) == ["第6回理事会のご案内", "議案"]      # 添付のあるメールと、その添付の文書
+    assert [r["title"] for r in idx.search("修繕", scope="attach")] == ["議案"]                       # 添付文書だけ
+    assert [r["title"] for r in idx.search("修繕", scope="main")] == ["第6回理事会のご案内"]          # 元文書だけ
+    assert len(idx.search("修繕", scope=None)) == 2 and idx.search("修繕", scope="none") == []
     un = idx.search("", unsearchable_only=True)                                  # 語なしで、「検索できない書類」だけの一覧
     assert [r["title"] for r in un] == ["第6回理事会のご案内"]
     assert idx.stats()["unsearchable"] == 1

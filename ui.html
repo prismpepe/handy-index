@@ -64,7 +64,8 @@ progress { flex: 1; }
   <label>期間 <input type="date" id="fFrom"> ～ <input type="date" id="fTo"></label>
   <label>差出人 <input type="text" id="fSender" size="12"></label>
   <label title="探す欄を、正規表現として読みます（大文字小文字は区別しません）。索引は使わず、本文をそのまま読むので、語の途中の空白や折り返しも、自分で書けます（例: ダウン\s*ロード）"><input type="checkbox" id="fRe"> 正規表現</label>
-  <label><input type="checkbox" id="fAttach" title="添付のあるメールと、その添付ファイルの文書（…_attachments の中）に絞ります"> 添付あり（メールと、その添付）</label>
+  <label title="メール・単体で変換した文書など、添付ではないもの"><input type="checkbox" id="fMain" checked> 元文書</label>
+  <label title="メールの添付ファイル・zip の中のファイルを、Markdown にした文書"><input type="checkbox" id="fAtt" checked> 添付文書</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
@@ -94,7 +95,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
   return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], date_from: $('fFrom').value, date_to: $('fTo').value,
-           sender: $('fSender').value.trim(), has_attach: $('fAttach').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, order: $('fOrder').value };
+           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, order: $('fOrder').value };
 }
 async function refreshState() {
   state = await api.get_state();
@@ -109,7 +110,7 @@ async function refreshState() {
 async function doSearch() {
   const p = params();
   if (!p.coll) { setSummary('先に、右上の「検索の対象・索引...」で、検索の対象を作ってください。', true); return; }
-  if (!p.q.trim() && !p.unsearchable && !p.sender && !p.has_attach && !p.kinds.length && !p.date_from && !p.date_to) { setSummary('探す語を入れてください。', true); return; }
+  if (!p.q.trim() && !p.unsearchable && !p.sender && !p.kinds.length && !p.date_from && !p.date_to) { setSummary('探す語を入れてください。', true); return; }
   const r = await api.search(p);
   $('welcome').hidden = true;
   if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
@@ -153,7 +154,7 @@ async function select(i) {
 $('items').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
 $('btnGo').onclick = doSearch;
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-['fColl', 'fKind', 'fOrder', 'fRe', 'fAttach', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+['fColl', 'fKind', 'fOrder', 'fRe', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
 async function renderColls() {
   await refreshState();

@@ -197,7 +197,7 @@ class Index:
                 "unsearchable": self.db.execute("SELECT COUNT(*) FROM docs WHERE unsearchable=1" + (" AND coll=?" if coll else ""), a).fetchone()[0],
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
-    def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, has_attach=None,
+    def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
                unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
@@ -220,9 +220,12 @@ class Index:
             where.append("d.date<=?"); args.append(date_to + "T23:59:59" if len(date_to) == 10 else date_to)
         if sender:
             where.append("d.mail_from LIKE ?"); args.append("%" + sender + "%")
-        if has_attach is not None:
-            # 「添付あり」は、添付のあるメールと、その添付の文書（…_attachments の中）の両方。添付の文書も、絞り込みで消さない
-            where.append("(d.has_attach=1 OR d.rel LIKE '%\\_attachments/%' ESCAPE '\\')" if has_attach else "(d.has_attach=0 AND d.rel NOT LIKE '%\\_attachments/%' ESCAPE '\\')")
+        if scope in ("main", "attach"):
+            # 添付文書 = メールの添付（…_attachments の中）・zip の中（…_files の中）。出典に入れ物がある文書も含める。元文書 = それ以外
+            att = "(d.rel LIKE '%\\_attachments/%' ESCAPE '\\' OR d.rel LIKE '%\\_files/%' ESCAPE '\\' OR d.origin LIKE '%\"container\"%')"
+            where.append(att if scope == "attach" else "NOT " + att)
+        elif scope == "none":
+            where.append("0")
         if unsearchable_only:
             where.append("d.unsearchable=1")
         if folder:
