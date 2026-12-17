@@ -300,7 +300,8 @@ def test_すべて表示_語なしで絞り込みに合う文書を全部_新し
     idx, root = coll
     r = idx.search("")
     assert len(r) == 3 and idx.last_total == 3
-    assert [x["date"] for x in r] == sorted((x["date"] for x in r), reverse=True)
+    mails = [x for x in r if x["from"]]
+    assert [x["date"] for x in mails] == sorted((x["date"] for x in mails), reverse=True)        # 家族（元文書と添付）の並びは、親の日付の新しい順
     assert len(idx.search("", scope="attach")) == 1 and len(idx.search("", kinds=["メール"])) == 1
     assert len(idx.search("", limit=2)) == 2 and idx.last_total == 3
 
@@ -360,3 +361,30 @@ def test_すべて表示は_続きを足して見られる_添付が新しくて
     assert len(allr) == 10 and len({d["doc_id"] for d in allr}) == 10          # 続きを足せば、全部が、重ならずに出る
     assert sum(1 for d in allr if "_attachments" not in d["rel"]) == 5         # 元文書も、全部出る
     assert idx.search("", scope="main", limit=100)[0]["rel"].endswith(".md")
+
+
+def test_元文書と添付文書は続けて並ぶ_家族の順は親の日付_添付の日付は使わない(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "古いメール.md", "# 古いメール\n\n- **差出人**: a (a@example.com)\n- **日時**: 2011-03-01 10:00:00+09:00\n\n本文です\n")
+    put(root, "古いメール_attachments/B.pdf.md", "# B\n\n添付です\n")
+    put(root, "古いメール_attachments/A.docx.md", "# A\n\n添付です\n")
+    put(root, "新しいメール.md", "# 新しいメール\n\n- **差出人**: a (a@example.com)\n- **日時**: 2026-12-01 10:00:00+09:00\n\n本文です\n")
+    put(root, "新しいメール_attachments/C.pdf.md", "# C\n\n添付です\n")
+    put(root, "メモ.md", "# メモ\n\n本文です\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    import sqlite3
+    idx.db.execute("UPDATE docs SET date='2026-12-17' WHERE rel LIKE '%attachments%'")        # 添付の日付は、変換した日（新しい）
+    idx.db.commit()
+    rels = [d["rel"] for d in idx.search("", limit=50)]
+    assert rels.index("新しいメール.md") + 1 == rels.index("新しいメール_attachments/C.pdf.md")      # 元文書の次に添付
+    old = rels.index("古いメール.md")
+    assert rels[old + 1:old + 3] == ["古いメール_attachments/A.docx.md", "古いメール_attachments/B.pdf.md"]   # 添付は名前順
+    assert rels.index("新しいメール.md") < old                                                    # 家族は、親の日付で新しい順（添付の変換日ではなく）
+    olds = [d["rel"] for d in idx.search("", limit=50, order="oldest")]
+    assert olds.index("古いメール.md") < olds.index("新しいメール.md")
+    hit = [d["rel"] for d in idx.search("です", limit=50)]
+    i = hit.index("古いメール.md")
+    assert set(hit[i + 1:i + 3]) == {"古いメール_attachments/A.docx.md", "古いメール_attachments/B.pdf.md"}   # 検索（関連の強さ）でも、家族は続く
+    assert next(d for d in idx.search("", limit=50) if "C.pdf" in d["rel"])["is_att"] is True

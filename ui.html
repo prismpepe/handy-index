@@ -30,6 +30,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 #detail { flex: 1; min-width: 0; overflow: auto; padding: 12px 18px; }
 .item { padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); cursor: pointer; }
 .item:hover { background: var(--panel); }
+.item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item .t { font-weight: 600; word-break: break-all; }
 .item .m { font-size: 12.5px; color: var(--muted); }
@@ -113,7 +114,7 @@ async function refreshState() {
 }
 const PAGE = 200;
 function itemHtml(x, i) {
-  return `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
+  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t">${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div></div>`;

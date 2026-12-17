@@ -274,11 +274,45 @@ class Index:
         if not expr and rx is None and order == "relevance":
             order = "newest"                                  # 語が無い（すべて表示）ときは、関連の強さが無いので、新しい順
         self.last_total = len(results)
-        if order == "newest":
-            results.sort(key=lambda d: d["date"] or "", reverse=True)
-        elif order == "oldest":
-            results.sort(key=lambda d: d["date"] or "")
+        self._group(results, order, coll)
         return results[offset:offset + limit]
+
+    @staticmethod
+    def _family(rel):
+        """(家族の名前, 添付か)。メールの添付（…_attachments/）・zip の中（…_files/）は、親（メール・zip の目次）の名前の家族。"""
+        low = rel.replace("\\", "/")
+        for mark in ("_attachments/", "_files/"):
+            i = low.find(mark)
+            if i >= 0:
+                return low[:i].lower(), True
+        return (low[:-3] if low.lower().endswith(".md") else low).lower(), False
+
+    def _group(self, results, order, coll):
+        """元文書と、その添付文書を、続けて並べる（元文書が先、添付は名前順）。家族の並びは、親の日付（新しい順・古い順）か、家族でいちばん強い一致の順。
+        添付だけが並ぶ（親が結果にない）ときも、親の日付で並べる（添付の日付は、変換した日になりやすいため）。"""
+        if not results:
+            return
+        parent_date = {}
+        for r in self.db.execute("SELECT rel, date FROM docs" + (" WHERE coll=?" if coll else ""), [coll] if coll else []):
+            f, att = self._family(r["rel"])
+            if not att:
+                parent_date[f] = r["date"] or ""
+        for d in results:
+            d["_fam"], d["is_att"] = self._family(d["rel"])
+            d["_fd"] = parent_date.get(d["_fam"], d["date"] or "")
+        results.sort(key=lambda d: (d["is_att"], d["rel"]))                   # 家族の中: 元文書が先、添付は名前順
+        results.sort(key=lambda d: d["_fam"])
+        if order == "newest":
+            results.sort(key=lambda d: d["_fd"], reverse=True)
+        elif order == "oldest":
+            results.sort(key=lambda d: d["_fd"])
+        else:                                                                   # 関連の強さ: 家族でいちばん強い一致の順（bm25 は小さいほど強い）
+            best = {}
+            for d in results:
+                best[d["_fam"]] = min(best.get(d["_fam"], d["score"]), d["score"])
+            results.sort(key=lambda d: best[d["_fam"]])
+        for d in results:
+            d.pop("_fam", None); d.pop("_fd", None)
 
     @staticmethod
     def _result(r, shown):
