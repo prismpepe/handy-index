@@ -64,7 +64,7 @@ progress { flex: 1; }
   <label>期間 <input type="date" id="fFrom"> ～ <input type="date" id="fTo"></label>
   <label>差出人 <input type="text" id="fSender" size="12"></label>
   <label title="探す欄を、正規表現として読みます（大文字小文字は区別しません）。索引は使わず、本文をそのまま読むので、語の途中の空白や折り返しも、自分で書けます（例: ダウン\s*ロード）"><input type="checkbox" id="fRe"> 正規表現</label>
-  <label><input type="checkbox" id="fAttach"> 添付あり</label>
+  <label><input type="checkbox" id="fAttach" title="添付のあるメールと、その添付ファイルの文書（…_attachments の中）に絞ります"> 添付あり（メールと、その添付）</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>

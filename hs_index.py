@@ -221,7 +221,8 @@ class Index:
         if sender:
             where.append("d.mail_from LIKE ?"); args.append("%" + sender + "%")
         if has_attach is not None:
-            where.append("d.has_attach=?"); args.append(1 if has_attach else 0)
+            # 「添付あり」は、添付のあるメールと、その添付の文書（…_attachments の中）の両方。添付の文書も、絞り込みで消さない
+            where.append("(d.has_attach=1 OR d.rel LIKE '%\\_attachments/%' ESCAPE '\\')" if has_attach else "(d.has_attach=0 AND d.rel NOT LIKE '%\\_attachments/%' ESCAPE '\\')")
         if unsearchable_only:
             where.append("d.unsearchable=1")
         if folder:
