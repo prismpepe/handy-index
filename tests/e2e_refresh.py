@@ -27,6 +27,7 @@ api = handy_search.Api()
 api.add_collection('t', [out])
 api.idx.update('t')
 print('索引（差し替え前）: "改訂版の本文" =', len(api.idx.search('改訂版の本文')), '件 / 検索できない書類 =', api.idx.stats()['unsearchable'])
+time.sleep(2.5)
 make_pdf(os.path.join(out, '同じ表題 (1)_attachments', '契約書.pdf'), [[(20, 780, '契約書'), (11, 740, '改訂版の本文です。')]])
 print('差し替えの検出:', {k: v for k, v in api.find_changes('t').items() if k != 'changes'})
 api._prefs = lambda: {'convert_path': os.path.abspath(os.path.join(HERE, '..', '..', 'HandyConvert', 'dist', 'HandyConvert.exe'))}

@@ -242,3 +242,36 @@ def test_ファイル名でも見つかる_索引の版が変わると作り直�
     assert idx.stats()["docs"] == 0 and "c" in idx.collections()                                # 文書の索引は空に、対象の設定は残る
     idx.update("c")
     assert len(idx.search("くらしスクエアダウンローダ")) == 1
+
+
+def test_差し替えの検出_管理ファイル無しで_表と更新日時から(tmp_path):
+    import hs_refresh
+    d = tmp_path / "out"
+    att = d / "メール_attachments"
+    att.mkdir(parents=True)
+    md = d / "メール.md"
+    (att / "契約書.pdf").write_bytes(b"scan")
+    (att / "見積書.docx").write_bytes(b"docx")
+    (att / "見積書.docx.md").write_text("# 見積", encoding="utf-8")
+    md.write_text("# メール\n\n| 添付ファイル | サイズ | Markdown | 状態 |\n| --- | --- | --- | --- |\n"
+                  "| [契約書.pdf](メール_attachments/契約書.pdf) | 1 KB | | Markdown にしていません: 文字が無く |\n"
+                  "| [見積書.docx](メール_attachments/見積書.docx) | 1 KB | [見積書.docx.md](メール_attachments/見積書.docx.md) | |\n", encoding="utf-8")
+    t = time.time()
+    for p in (att / "契約書.pdf", att / "見積書.docx", att / "見積書.docx.md", md):
+        os.utime(p, (t, t))
+    assert hs_refresh.analyze(str(md))["pairs"] == []                                      # 変換したままなら、差し替え無し
+    (att / "契約書.pdf").write_bytes(b"ocr")
+    os.utime(att / "契約書.pdf", (t + 60, t + 60))
+    assert hs_refresh.analyze(str(md))["pairs"] == [("メール_attachments/契約書.pdf", "メール_attachments/契約書.pdf")]
+    assert hs_refresh.find_changes([str(d)])[0]["pairs"]
+    # 反映後（Markdown が新しくなる）は、差し替えとして数えない。フォルダーを移しても、同じ
+    os.utime(md, (t + 120, t + 120))
+    assert hs_refresh.analyze(str(md))["pairs"] == []
+    # 名前が変わった場合: 無くなったもの 1 つ + 新しいもの 1 つ
+    os.remove(att / "契約書.pdf")
+    (att / "契約書_ocr.pdf").write_bytes(b"x")
+    assert hs_refresh.analyze(str(md))["pairs"] == [("メール_attachments/契約書.pdf", "メール_attachments/契約書_ocr.pdf")]
+    # 決まらないときは、何もしない
+    (att / "別.pdf").write_bytes(b"y")
+    r = hs_refresh.analyze(str(md))
+    assert r["pairs"] == [] and len(r["undecided"]) == 3 - 1 + 0 or r["pairs"] == [] and r["undecided"]

@@ -181,7 +181,7 @@ $('collList').addEventListener('click', async e => {
     if (r.error) { box.textContent = r.error; return; }
     if (!r.changes.length) { box.textContent = '差し替えはありません。'; return; }
     box.innerHTML = `差し替え ${r.pairs} 件${r.undecided ? '・決められないもの ' + r.undecided + ' 件' : ''}<br>` +
-      r.changes.map(c => esc(c.folder.split('\\').slice(-2).join('/')) + '：' + c.pairs.map(p => esc(p[1])).join('、') + (c.undecided.length ? '<br>　（決められない）' + c.undecided.map(esc).join('<br>　') : '')).join('<br>') +
+      r.changes.map(c => esc(c.index_md.split('\\').pop()) + '：' + c.pairs.map(p => esc(p[1])).join('、') + (c.undecided.length ? '<br>　（決められない）' + c.undecided.map(esc).join('<br>　') : '')).join('<br>') +
       (r.pairs ? `<div class="row"><button class="primary" data-act="apply" data-n="${esc(b.dataset.n)}">反映する（Handy Convert で Markdown にして、索引を作り直します）</button></div>` : '');
   }
   if (b.dataset.act === 'apply') { const r = await api.apply_changes(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }

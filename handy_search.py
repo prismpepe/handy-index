@@ -186,23 +186,27 @@ class Api:
         import tempfile
         try:
             ch = hs_refresh.find_changes(self.idx.collections().get(name, []))
-            self._upd["total"] = len(ch)
-            applied = failed = undecided = 0
-            for k, c in enumerate(ch, 1):
+            jobs = [{"index_md": c["index_md"], "old": o, "new": n} for c in ch for o, n in c["pairs"]]
+            undecided = sum(len(c["undecided"]) for c in ch)
+            self._upd["total"] = len(jobs)
+            applied = failed = 0
+            for k in range(0, len(jobs), 20):                    # 20 件ずつ。進み具合を出すため
                 if self._upd["cancel"]:
                     break
-                self._upd.update(done=k - 1, path=c["folder"])
-                rep = os.path.join(tempfile.mkdtemp(prefix="hs_rep_"), "r.json")
-                subprocess.run([exe, "--refresh", c["folder"], "--report", rep], timeout=1800, creationflags=0x08000000)
+                self._upd.update(done=k, path=jobs[k]["new"])
+                tmp = tempfile.mkdtemp(prefix="hs_job_")
+                jf, rep = os.path.join(tmp, "job.json"), os.path.join(tmp, "r.json")
+                with open(jf, "w", encoding="utf-8") as f:
+                    json.dump(jobs[k:k + 20], f, ensure_ascii=False)
+                subprocess.run([exe, "--replace-job", jf, "--report", rep], timeout=3600, creationflags=0x08000000)
                 try:
                     with open(rep, encoding="utf-8") as f:
-                        r = json.load(f)["folders"][0]
-                    applied += len(r.get("applied", []))
-                    undecided += len(r.get("undecided", []))
-                    failed += 1 if r.get("error") else 0
-                except (OSError, ValueError, KeyError, IndexError):
-                    failed += 1
-            self._upd["done"] = len(ch)
+                        r = json.load(f)
+                    applied += sum(1 for a in r.get("applied", []) if a.get("parent"))
+                    failed += len(r.get("failed", [])) + sum(1 for a in r.get("applied", []) if not a.get("parent"))
+                except (OSError, ValueError):
+                    failed += len(jobs[k:k + 20])
+            self._upd["done"] = len(jobs)
             self._upd.update(phase="索引", path="")
             idx = hs_index.Index(db_path())
             stats = idx.update(name)
