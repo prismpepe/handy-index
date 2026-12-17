@@ -14,7 +14,7 @@ import os
 import posixpath
 import re
 
-_LINK = re.compile(r"\[[^\]]*\]\((<[^>]*>|[^)]*)\)")
+_LINK = re.compile(r"\]\((<[^>]*>|[^)]*)\)")        # 表示名に [ ] が入っていても読めるよう、「](」から読む
 _MAIL_HEAD = "| 添付ファイル |"
 _ZIP_HEAD = "| 場所 | 種類 | 変換結果 | 状態 |"
 SLACK = 2.0                                  # 秒。書き出しの前後の差（原本のあとに Markdown を書く）を、差し替えと見間違えない

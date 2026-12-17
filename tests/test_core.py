@@ -286,3 +286,9 @@ def test_正規表現でも_ファイル名で見つかる(tmp_path):
     assert len(idx.search("くらしスクエアダウンローダ", regex=True)) == 1
     assert len(idx.search(r"くらし\s*スクエア.*\.pdf", regex=True)) == 1
     assert idx.search("くらしスクエアダウンローダ", regex=False)[0]["title"] == "取扱説明"
+
+
+def test_表示名に角かっこがあっても_添付の行を読める():
+    import hs_refresh
+    text = "| 添付ファイル | サイズ | Markdown | 状態 |\n| --- | --- | --- | --- |\n| [理事会報告[105].pdf](<a_attachments/理事会報告[105].pdf>) | 1 KB | [理事会報告[105].pdf.md](<a_attachments/理事会報告[105].pdf.md>) | |\n"
+    assert hs_refresh.rows_of(text) == [{"file": "a_attachments/理事会報告[105].pdf", "md": "a_attachments/理事会報告[105].pdf.md", "derived": False}]
