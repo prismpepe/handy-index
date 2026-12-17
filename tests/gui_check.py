@@ -85,6 +85,10 @@ def run():
     check('区別しないほうが、区別するより、同じか多く当たる', n_ci_lower >= n_cs_lower, True)
     js("document.getElementById('fRe').checked=false; document.getElementById('fRe').dispatchEvent(new Event('change')); document.getElementById('fCase').checked=false"); time.sleep(0.3)
     js("document.getElementById('q').value=''; document.getElementById('fUns').checked=true; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    js("document.getElementById('btnAbout').click()"); time.sleep(1.0)
+    check('「このアプリについて」に、ほかのアプリの場所が 3 つ出る', js("document.querySelectorAll('#appList .row').length"), 3)
+    check('入力欄に、自動で見つかった場所か、見つからない案内が出る', js("[...document.querySelectorAll('#appList input')].every(i => i.placeholder.length > 0)"), True)
+    js("document.getElementById('aClose').click()"); time.sleep(0.3)
     # 開く（実際には起動しない: 引数の組み立てだけ確かめる）
     launched = []
     import subprocess

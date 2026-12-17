@@ -320,3 +320,25 @@ def test_正規表現は_既定で大文字小文字を区別せず_指定する
     html = handy_search._mark_re("PDF と pdf", "pdf", True)
     assert html.count("<mark>") == 1 and "<mark>pdf</mark>" in html
     assert handy_search._mark_re("PDF と pdf", "pdf").count("<mark>") == 2
+
+
+def test_ほかのアプリは_専用フォルダーの並びからも見つかる_指定もできる(tmp_path, monkeypatch):
+    import handy_search
+    for sub, exe in (("HandyIndex", "HandyIndex.exe"), ("MarkdownEditor", "MarkdownEditor.exe"), ("MarkdownViewer/dist", "MarkdownViewer.exe")):
+        d = tmp_path / sub
+        d.mkdir(parents=True)
+        (d / exe).write_bytes(b"x")
+    monkeypatch.setattr(handy_search, "_here", lambda: str(tmp_path / "HandyIndex"))
+    assert handy_search._exe_candidates("MarkdownEditor.exe")[1] == str(tmp_path / "MarkdownEditor" / "MarkdownEditor.exe")
+    api = handy_search.Api()
+    found = {a["key"]: a["found"] for a in api.get_apps()}
+    assert found["editor_path"].endswith("MarkdownEditor.exe")                 # 並びの専用フォルダー
+    assert found["viewer_path"].endswith("MarkdownViewer.exe")                 # 並びの専用フォルダーの dist
+    assert found["convert_path"] == ""                                         # 無い
+    saved = {}
+    monkeypatch.setattr(api, "set_prefs", lambda p: saved.update(p))
+    assert "error" in api.set_app_path("convert_path", str(tmp_path / "無い.exe"))
+    exe = tmp_path / "別の場所" / "HandyConvert.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"x")
+    assert api.set_app_path("convert_path", str(exe)) == {"ok": True} and saved == {"convert_path": str(exe)}

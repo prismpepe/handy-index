@@ -87,6 +87,9 @@ progress { flex: 1; }
 <dialog id="dlgAbout"><h3 style="margin-top:0">__APP_NAME__ v__APP_VERSION__</h3>
   <p>Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索します。通信はしません。</p>
   <p>画面の「元の文書を開く」は、メール・PDF・Word などの原本を、「Viewer / Editor で開く」は、該当の位置へ移って Markdown を開きます。</p>
+  <h4 style="margin:14px 0 4px">ほかのアプリの場所</h4>
+  <div class="src">自動で見つかります（このアプリと同じフォルダー、アプリごとの専用フォルダー、1 つ上のフォルダーを探します）。見つからないときは、実行ファイル（.exe）の場所を指定してください。</div>
+  <div id="appList"></div>
   <div style="text-align:right"><button id="aClose">閉じる</button></div></dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -214,7 +217,22 @@ $('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal
 $('cPick').onclick = async () => { const r = await api.pick_folder(); if (r.path) $('cRoot').value = r.path; };
 $('cAdd').onclick = async () => { const r = await api.add_collection($('cName').value, [$('cRoot').value]); $('cMsg').textContent = r.error || ''; if (r.ok) { $('cName').value = ''; $('cRoot').value = ''; await renderColls(); } };
 $('cClose').onclick = async () => { $('dlgColl').close(); await refreshState(); };
-$('btnAbout').onclick = () => $('dlgAbout').showModal();
+async function renderApps() {
+  const apps = await api.get_apps();
+  $('appList').innerHTML = apps.map(a => `<div class="row" style="display:flex;gap:6px;margin-top:6px;align-items:center" data-key="${a.key}">
+    <div style="width:11em">${esc(a.label)}</div>
+    <input type="text" style="flex:1" value="${esc(a.pref)}" placeholder="${esc(a.found ? '自動: ' + a.found : '見つかりません（' + a.exe + '）')}">
+    <button data-act="choose">選ぶ...</button><button data-act="save">指定</button></div>${a.bad_pref ? '<div class="note">指定の場所に、ファイルがありません。</div>' : ''}${!a.found ? '<div class="note">' + esc(a.exe) + ' が見つかりません。関連づけられたアプリで開きます。</div>' : ''}`).join('');
+}
+$('appList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const row = b.closest('.row'), key = row.dataset.key, input = row.querySelector('input');
+  if (b.dataset.act === 'choose') { const r = await api.choose_app(key); if (r.path) input.value = r.path; else return; }
+  const r = await api.set_app_path(key, input.value);
+  if (r.error) { alert(r.error); return; }
+  renderApps();
+});
+$('btnAbout').onclick = async () => { await renderApps(); $('dlgAbout').showModal(); };
 $('aClose').onclick = () => $('dlgAbout').close();
 (async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { for (const c of state.collections) { const q = await api.find_changes(c.name); if (q.pairs) { pendingNote = ('差し替えされた添付が ' + q.pairs + ' 件あります（「検索の対象・索引...」から反映できます）' + (q.undecided ? '。決められないもの ' + q.undecided + ' 件' : '')); setSummary(pendingNote, false); break; } } const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || ('索引を更新しました。' + (pendingNote ? '　' + pendingNote : '')), !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
 </script>

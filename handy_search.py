@@ -22,6 +22,7 @@ import hs_query
 import hs_refresh
 import hs_source
 import hs_text
+import otherapp
 import winplace
 
 APP_NAME = "Handy Index"
@@ -57,14 +58,17 @@ def db_path():
     return os.path.join(os.path.dirname(settings.path()), "index.db")
 
 
-def _parents():
-    here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
-    return [os.path.dirname(here), os.path.dirname(os.path.dirname(here))]
+def _here():
+    return os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
 
 
 def _exe_candidates(name):
-    here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
-    return [os.path.join(here, name), os.path.join(os.path.dirname(here), name)]
+    """ほかの Handy アプリを探す場所: 自分と同じフォルダー、並びのフォルダー（…\\MarkdownEditor\\MarkdownEditor.exe とその dist）、1 つ上、開発の並び。"""
+    return otherapp.candidates(name, _here())
+
+
+APPS = {"viewer_path": ("MarkdownViewer.exe", "Handy Markdown Viewer"), "editor_path": ("MarkdownEditor.exe", "Handy Markdown Editor"),
+        "convert_path": ("HandyConvert.exe", "Handy Convert")}
 
 
 class Api:
@@ -182,7 +186,7 @@ class Api:
 
     def _convert_exe(self):
         pref = self._prefs().get("convert_path")
-        cands = ([pref] if pref else []) + _exe_candidates("HandyConvert.exe") + [os.path.join(d, "HandyConvert", "dist", "HandyConvert.exe") for d in _parents()]
+        cands = ([pref] if pref else []) + _exe_candidates("HandyConvert.exe")
         return next((c for c in cands if c and os.path.isfile(c)), "")
 
     def apply_changes(self, name):
@@ -292,14 +296,41 @@ class Api:
         os.startfile(orig)
         return {"ok": True, "path": orig, "how": how}
 
+    # ---- ほかのアプリの場所（自動で見つからないときは、利用者が指定できる）----
+    def get_apps(self):
+        out = []
+        for key, (exe, label) in APPS.items():
+            pref = self._prefs().get(key) or ""
+            found = pref if (pref and os.path.isfile(pref)) else (next((c for c in _exe_candidates(exe) if os.path.isfile(c)), "") or "")
+            out.append({"key": key, "exe": exe, "label": label, "pref": pref, "found": found, "bad_pref": bool(pref) and not os.path.isfile(pref)})
+        return out
+
+    def set_app_path(self, key, path):
+        if key not in APPS:
+            return {"error": "知らないアプリです。"}
+        path = (path or "").strip().strip('"')
+        if path and not (os.path.isfile(path) and path.lower().endswith(".exe")):
+            return {"error": "その場所に、実行ファイル（.exe）がありません。"}
+        self.set_prefs({key: path})
+        return {"ok": True}
+
+    def choose_app(self, key):
+        """実行ファイルを選ぶ画面を出す（利用者が押したときだけ）。"""
+        if key not in APPS or self._window is None:
+            return {"error": "選べません。"}
+        import webview
+        r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("実行ファイル (*.exe)",))
+        return {"path": r[0] if r else ""}
+
     def _launch(self, key, exe_name, path, line, find):
-        exe = self._prefs().get(key) or next((c for c in _exe_candidates(exe_name) if os.path.isfile(c)), "")
+        pref = self._prefs().get(key)
+        exe = pref if (pref and os.path.isfile(pref)) else next((c for c in _exe_candidates(exe_name) if os.path.isfile(c)), "")
         args = [path] + (["--line", str(int(line))] if line else []) + (["--find", find] if find else [])
         if exe and os.path.isfile(exe):
             subprocess.Popen([exe] + args)
             return {"ok": True, "via": exe}
         os.startfile(path)                                           # Viewer / Editor が見つからなければ、関連づけられたアプリで開く
-        return {"ok": True, "via": "関連づけ", "note": "%s が見つからないので、関連づけられたアプリで開きました。" % exe_name}
+        return {"ok": True, "via": "関連づけ", "note": "%s が見つからないので、関連づけられたアプリで開きました（アプリの場所は、「このアプリについて」で指定できます）。" % exe_name}
 
     def open_viewer(self, doc_id, line=None, find=None):
         d = self._target(doc_id)
