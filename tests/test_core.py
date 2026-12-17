@@ -294,3 +294,12 @@ def test_表示名に角かっこがあっても_添付の行を読める():
     import hs_refresh
     text = "| 添付ファイル | サイズ | Markdown | 状態 |\n| --- | --- | --- | --- |\n| [理事会報告[105].pdf](<a_attachments/理事会報告[105].pdf>) | 1 KB | [理事会報告[105].pdf.md](<a_attachments/理事会報告[105].pdf.md>) | |\n"
     assert hs_refresh.rows_of(text) == [{"file": "a_attachments/理事会報告[105].pdf", "md": "a_attachments/理事会報告[105].pdf.md", "derived": False}]
+
+
+def test_すべて表示_語なしで絞り込みに合う文書を全部_新しい順(coll):
+    idx, root = coll
+    r = idx.search("")
+    assert len(r) == 3 and idx.last_total == 3
+    assert [x["date"] for x in r] == sorted((x["date"] for x in r), reverse=True)
+    assert len(idx.search("", scope="attach")) == 1 and len(idx.search("", kinds=["メール"])) == 1
+    assert len(idx.search("", limit=2)) == 2 and idx.last_total == 3

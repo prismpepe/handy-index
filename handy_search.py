@@ -242,7 +242,7 @@ class Api:
             applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
-        return {"results": results, "words": words, "count": len(results)}
+        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total}
 
     def get_detail(self, doc_id, line=None, words=None, regex=None):
         """選んだ結果の、区画の本文（語に印を付けた HTML）と、出典・注意・添付。"""

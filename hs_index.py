@@ -57,6 +57,7 @@ class Index:
         self.path = db_path
         if db_path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        self.last_total = 0
         self.db = sqlite3.connect(db_path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         if db_path != ":memory:":
@@ -267,11 +268,12 @@ class Index:
                 d["more"] = 0
                 results.append(d)
         else:
-            if not (where):
-                return []
             rows = self.db.execute("SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
-                                   " '' AS heading, 1 AS line, '' AS text, 0 AS score FROM docs d WHERE 1=1" + cond + " LIMIT 4000", args).fetchall()
+                                   " '' AS heading, 1 AS line, '' AS text, 0 AS score FROM docs d WHERE 1=1" + cond + " LIMIT 20000", args).fetchall()
             results = [dict(self._result(r, []), more=0) for r in rows]
+        if not expr and rx is None and order == "relevance":
+            order = "newest"                                  # 語が無い（すべて表示）ときは、関連の強さが無いので、新しい順
+        self.last_total = len(results)
         if order == "newest":
             results.sort(key=lambda d: d["date"] or "", reverse=True)
         elif order == "oldest":

@@ -57,7 +57,7 @@ progress { flex: 1; }
 <body>
 <div id="head"><h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">変換した文書・メールを、まとめて探す</span></h1>
   <button id="btnColl">検索の対象・索引...</button><button id="btnAbout">このアプリについて</button></div>
-<div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button></div>
+<div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
 <div id="filters">
   <label>対象 <select id="fColl"></select></label>
   <label>種類 <select id="fKind"><option value="">すべて</option></select></label>
@@ -110,12 +110,11 @@ async function refreshState() {
 async function doSearch() {
   const p = params();
   if (!p.coll) { setSummary('先に、右上の「検索の対象・索引...」で、検索の対象を作ってください。', true); return; }
-  if (!p.q.trim() && !p.unsearchable && !p.sender && !p.kinds.length && !p.date_from && !p.date_to) { setSummary('探す語を入れてください。', true); return; }
   const r = await api.search(p);
   $('welcome').hidden = true;
   if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
   last = r; last.regex = p.regex; words = r.words;
-  setSummary(`${r.count} 件${r.count >= 200 ? '（上位 200 件まで）' : ''}`);
+  setSummary(r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`);
   $('items').innerHTML = r.results.map((x, i) => `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
@@ -153,6 +152,7 @@ async function select(i) {
 }
 $('items').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
 $('btnGo').onclick = doSearch;
+$('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 ['fColl', 'fKind', 'fOrder', 'fRe', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
