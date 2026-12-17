@@ -178,7 +178,7 @@ $('cAdd').onclick = async () => { const r = await api.add_collection($('cName').
 $('cClose').onclick = async () => { $('dlgColl').close(); await refreshState(); };
 $('btnAbout').onclick = () => $('dlgAbout').showModal();
 $('aClose').onclick = () => $('dlgAbout').close();
-(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
+(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || '索引を更新しました。', !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
 </script>
 </body>
 </html>

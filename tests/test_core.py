@@ -224,3 +224,18 @@ def test_見出しの空白_折り返しをまたいでも見つかり_印も付
     assert idx.search("自動的にダウンロード")                                   # 行の折り返しをまたぐ
     assert "ダウン\nロード" in handy_search._mark("自動的にダウン\nロードする", ["ダウンロード"]).replace("</mark>", "").replace("<mark>", "")
     assert "<mark>ダウン\nロード</mark>" in handy_search._mark("自動的にダウン\nロードする", ["ダウンロード"])
+
+
+def test_ファイル名でも見つかる_索引の版が変わると作り直す(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "くらしスクエアダウンローダー.pdf.md", "# 取扱説明\n\n本文には、その語がありません。\n")
+    db = str(tmp_path / "i.db")
+    idx = hs_index.Index(db)
+    idx.set_collection("c", [root])
+    idx.update("c")
+    assert len(idx.search("くらしスクエアダウンローダ")) == 1
+    idx.db.execute("UPDATE meta SET v='0' WHERE k='ver'"); idx.db.commit(); idx.close()      # 古い版の索引を装う
+    idx = hs_index.Index(db)
+    assert idx.stats()["docs"] == 0 and "c" in idx.collections()                                # 文書の索引は空に、対象の設定は残る
+    idx.update("c")
+    assert len(idx.search("くらしスクエアダウンローダ")) == 1

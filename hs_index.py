@@ -15,7 +15,7 @@ import hs_query
 import hs_text
 
 MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -62,6 +62,11 @@ class Index:
         if db_path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(_SCHEMA)
+        row = self.db.execute("SELECT v FROM meta WHERE k='ver'").fetchone()
+        if row is None or row[0] != str(SCHEMA_VERSION):
+            with self.db:
+                self.db.executescript("DELETE FROM fts; DELETE FROM sec; DELETE FROM docs; DELETE FROM skipped;")
+                self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('ver', ?)", (str(SCHEMA_VERSION),))
 
     def close(self):
         self.db.close()
@@ -175,8 +180,9 @@ class Index:
         doc_id = cur.lastrowid
         for k, (heading, line, body) in enumerate(info["sections"]):
             c = self.db.execute("INSERT INTO sec (doc_id, ord, heading, line, text) VALUES (?,?,?,?,?)", (doc_id, k, heading, line, body))
-            # 題（ファイル名）も、最初の区画の見出しに足して、題で見つかるようにする
-            h = heading if k else (info["title"] + " " + heading if heading != info["title"] else heading)
+            # 題とファイル名も、最初の区画の見出しに足して、題・ファイル名で見つかるようにする（Editor / Viewer の一覧の検索と同じ）
+            stem = os.path.basename(path)[:-3]
+            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem) if x))
             self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(h), hs_text.index_text(body)))
 
     # ---- 検索 ----

@@ -118,12 +118,37 @@ class Api:
                 self._upd.update(done=done, total=total, path=path)
             stats = idx.update(name, progress=progress, cancel=lambda: self._upd["cancel"])
             self._upd["stats"] = stats
+            if not stats.get("cancelled"):
+                idx.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, '1')", ("built:" + name,)); idx.db.commit()
             applog.log("索引を更新: %s %s" % (name, stats))
             if idx is not self._index:
                 idx.close()
         except Exception as e:
             applog.log("索引の更新に失敗: %s: %s" % (type(e).__name__, e))
             self._upd["error"] = "索引を更新できませんでした（%s: %s）" % (type(e).__name__, e)
+        finally:
+            self._upd["running"] = False
+
+    def auto_update(self):
+        """起動時に、いちど索引を作った対象を、差分で更新する（利用者が「索引を作る」を押したことのあるものだけ）。"""
+        names = [n for n in self.idx.collections() if self.idx.db.execute("SELECT 1 FROM meta WHERE k=?", ("built:" + n,)).fetchone()]
+        with self._lock:
+            if self._upd["running"] or not names:
+                return {"started": False}
+            self._upd.update(running=True, coll=names[0], done=0, total=0, path="", stats=None, error="", cancel=False)
+        threading.Thread(target=self._auto_worker, args=(names,), daemon=True).start()
+        return {"started": True}
+
+    def _auto_worker(self, names):
+        try:
+            for n in names:
+                self._upd.update(coll=n, done=0, total=0)
+                idx = hs_index.Index(db_path())
+                self._upd["stats"] = idx.update(n, progress=lambda d, t, p: self._upd.update(done=d, total=t, path=p), cancel=lambda: self._upd["cancel"])
+                idx.close()
+        except Exception as e:
+            applog.log("自動更新に失敗: %s: %s" % (type(e).__name__, e))
+            self._upd["error"] = "索引を更新できませんでした（%s）" % e
         finally:
             self._upd["running"] = False
 
