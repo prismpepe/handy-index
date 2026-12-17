@@ -235,7 +235,7 @@ class Api:
                 str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
                 date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
                 scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
-                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")))
+                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")))
         except hs_query.QueryError as e:
             return {"error": str(e)}
         except Exception as e:
@@ -244,7 +244,7 @@ class Api:
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
         return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total}
 
-    def get_detail(self, doc_id, line=None, words=None, regex=None):
+    def get_detail(self, doc_id, line=None, words=None, regex=None, case=False):
         """選んだ結果の、区画の本文（語に印を付けた HTML）と、出典・注意・添付。"""
         d = self.idx.get_doc(int(doc_id))
         if not d:
@@ -256,7 +256,7 @@ class Api:
         text = row["text"] if row else ""
         orig, how = hs_source.original_of(d["path"], d["origin"])
         return {"title": d["title"], "path": d["path"], "kind": d["kind"], "date": d["date"], "origin": d["origin"] or {}, "notes": d["notes"] or [],
-                "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark_re(text, regex) if regex else _mark(text, words or []),
+                "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark_re(text, regex, case) if regex else _mark(text, words or []),
                 "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
 
@@ -349,10 +349,10 @@ def _mark(text, words):
     return "".join(out)
 
 
-def _mark_re(text, pattern):
+def _mark_re(text, pattern, case=False):
     import re
     try:
-        rx = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+        rx = re.compile(pattern, (0 if case else re.IGNORECASE) | re.MULTILINE)
     except re.error:
         return html.escape(text)
     out, pos = [], 0

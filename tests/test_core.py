@@ -303,3 +303,20 @@ def test_すべて表示_語なしで絞り込みに合う文書を全部_新し
     assert [x["date"] for x in r] == sorted((x["date"] for x in r), reverse=True)
     assert len(idx.search("", scope="attach")) == 1 and len(idx.search("", kinds=["メール"])) == 1
     assert len(idx.search("", limit=2)) == 2 and idx.last_total == 3
+
+
+def test_正規表現は_既定で大文字小文字を区別せず_指定すると区別する(tmp_path):
+    import handy_search
+    root = str(tmp_path / "d")
+    put(root, "a.md", "# メモ\n\nPDF と pdf と Pdf を書きます。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    assert len(idx.search("PDF", regex=True)) == 1                          # 既定: 区別しない
+    assert len(idx.search("PDF", regex=True, case=False)) == 1
+    assert len(idx.search("PDF", regex=True, case=True)) == 1               # 大文字の PDF がある
+    assert idx.search("PDf", regex=True, case=True) == []                   # 区別すると、無い
+    assert len(idx.search("PDf", regex=True, case=False)) == 1
+    html = handy_search._mark_re("PDF と pdf", "pdf", True)
+    assert html.count("<mark>") == 1 and "<mark>pdf</mark>" in html
+    assert handy_search._mark_re("PDF と pdf", "pdf").count("<mark>") == 2

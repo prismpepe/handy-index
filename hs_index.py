@@ -199,12 +199,12 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False):
+               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
             try:
-                rx = re.compile(query, re.IGNORECASE | re.MULTILINE)
+                rx = re.compile(query, (0 if case else re.IGNORECASE) | re.MULTILINE)
             except re.error as e:
                 raise hs_query.QueryError("正規表現が正しくありません（%s）。" % e)
             expr, shown = "", []

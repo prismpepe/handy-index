@@ -63,7 +63,8 @@ progress { flex: 1; }
   <label>種類 <select id="fKind"><option value="">すべて</option></select></label>
   <label>期間 <input type="date" id="fFrom"> ～ <input type="date" id="fTo"></label>
   <label>差出人 <input type="text" id="fSender" size="12"></label>
-  <label title="探す欄を、正規表現として読みます（大文字小文字は区別しません）。索引は使わず、本文をそのまま読むので、語の途中の空白や折り返しも、自分で書けます（例: ダウン\s*ロード）"><input type="checkbox" id="fRe"> 正規表現</label>
+  <label title="探す欄を、正規表現として読みます（大文字小文字は、右の「区別」で切り替えます。ふつうは区別しません）。索引は使わず、本文をそのまま読むので、語の途中の空白や折り返しも、自分で書けます（例: ダウン\s*ロード）"><input type="checkbox" id="fRe"> 正規表現</label>
+  <label title="正規表現のときに、英字の大文字と小文字を区別します（ふつうの検索は、区別しません）"><input type="checkbox" id="fCase" disabled> 大文字小文字を区別</label>
   <label title="メール・単体で変換した文書など、添付ではないもの"><input type="checkbox" id="fMain" checked> 元文書</label>
   <label title="メールの添付ファイル・zip の中のファイルを、Markdown にした文書"><input type="checkbox" id="fAtt" checked> 添付文書</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
@@ -95,7 +96,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
   return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], date_from: $('fFrom').value, date_to: $('fTo').value,
-           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, order: $('fOrder').value };
+           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, order: $('fOrder').value };
 }
 async function refreshState() {
   state = await api.get_state();
@@ -113,7 +114,7 @@ async function doSearch() {
   const r = await api.search(p);
   $('welcome').hidden = true;
   if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
-  last = r; last.regex = p.regex; words = r.words;
+  last = r; last.regex = p.regex; last.case = p.case; words = r.words;
   setSummary(r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`);
   $('items').innerHTML = r.results.map((x, i) => `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
@@ -124,7 +125,7 @@ async function doSearch() {
 }
 function setSummary(t, err) { $('summary').textContent = t; $('summary').className = err ? 'err' : ''; }
 function snippetHtml(s) {
-  if (last && last.regex) { try { return esc(s).replace(new RegExp(esc($('q').value), 'gi'), m => m ? '<mark>' + m + '</mark>' : m); } catch (e) { return esc(s); } }
+  if (last && last.regex) { try { return esc(s).replace(new RegExp(esc($('q').value), last.case ? 'g' : 'gi'), m => m ? '<mark>' + m + '</mark>' : m); } catch (e) { return esc(s); } }
   let h = esc(s);
   for (const w of words) { const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); h = h.replace(new RegExp(e, 'gi'), m => '<mark>' + m + '</mark>'); }
   return h;
@@ -134,7 +135,7 @@ async function select(i) {
   selIdx = i; const tok = ++selTok;
   document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
   cur = last.results[i];
-  const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '');
+  const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '', !!last.case);
   if (tok !== selTok) return;                      // キーを押し続けて先へ進んだときは、古い結果で画面を戻さない
   if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
   const o = d.origin || {};
@@ -145,7 +146,7 @@ async function select(i) {
     <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
-  const find = words[0] || (last.regex ? (cur.snippet.match(new RegExp($('q').value, 'i')) || [''])[0] : '');
+  const find = words[0] || (last.regex ? (cur.snippet.match(new RegExp($('q').value, last.case ? '' : 'i')) || [''])[0] : '');
   const run = async (fn, ...a) => { const r = await fn(...a); $('msg').textContent = r.error || r.note || ''; };
   $('bOrig').onclick = () => run(api.open_original, cur.doc_id);
   $('bView').onclick = () => run(api.open_viewer, cur.doc_id, cur.line, find);
@@ -174,7 +175,8 @@ document.addEventListener('keydown', e => {
 $('btnGo').onclick = doSearch;
 $('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
-['fColl', 'fKind', 'fOrder', 'fRe', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+$('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').checked; });
+['fColl', 'fKind', 'fOrder', 'fRe', 'fCase', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
 async function renderColls() {
   await refreshState();

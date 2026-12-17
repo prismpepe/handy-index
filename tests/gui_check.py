@@ -70,6 +70,21 @@ def run():
     check('種類で絞ると 0 件', js("document.getElementById('summary').textContent.startsWith('0 件')"), True)
     js("document.getElementById('fKind').value=''; document.getElementById('q').value=''; document.getElementById('fUns').checked=true; document.getElementById('btnGo').click()"); time.sleep(0.8)
     check('「検索できない書類」だけの一覧', js("document.querySelectorAll('.item').length"), 1)
+    # 大文字小文字を区別（正規表現のときだけ使える）
+    check('正規表現でないときは、「区別」を選べない', js("document.getElementById('fCase').disabled"), True)
+    js("document.getElementById('fRe').checked=true; document.getElementById('fRe').dispatchEvent(new Event('change'))"); time.sleep(0.3)
+    check('正規表現にすると、「区別」を選べる', js("document.getElementById('fCase').disabled"), False)
+    js("document.getElementById('fUns').checked=false; document.getElementById('q').value='ＰＤＦ|pdf'; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    n_ci = js("document.querySelectorAll('.item').length")
+    js("document.getElementById('q').value='PDF'; document.getElementById('fCase').checked=true; document.getElementById('fCase').dispatchEvent(new Event('change'))"); time.sleep(1.0)
+    n_cs = js("document.querySelectorAll('.item').length")
+    js("document.getElementById('q').value='pdf'; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    n_cs_lower = js("document.querySelectorAll('.item').length")
+    js("document.getElementById('fCase').checked=false; document.getElementById('fCase').dispatchEvent(new Event('change'))"); time.sleep(1.0)
+    n_ci_lower = js("document.querySelectorAll('.item').length")
+    check('区別しないほうが、区別するより、同じか多く当たる', n_ci_lower >= n_cs_lower, True)
+    js("document.getElementById('fRe').checked=false; document.getElementById('fRe').dispatchEvent(new Event('change')); document.getElementById('fCase').checked=false"); time.sleep(0.3)
+    js("document.getElementById('q').value=''; document.getElementById('fUns').checked=true; document.getElementById('btnGo').click()"); time.sleep(0.8)
     # 開く（実際には起動しない: 引数の組み立てだけ確かめる）
     launched = []
     import subprocess
