@@ -15,7 +15,7 @@ import hs_query
 import hs_text
 
 MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
-SCHEMA_VERSION = 2          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
+SCHEMA_VERSION = 3          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -198,9 +198,17 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, has_attach=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100):
+               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
-        expr, shown = hs_query.parse(query)
+        rx = None
+        if regex and query.strip():
+            try:
+                rx = re.compile(query, re.IGNORECASE | re.MULTILINE)
+            except re.error as e:
+                raise hs_query.QueryError("正規表現が正しくありません（%s）。" % e)
+            expr, shown = "", []
+        else:
+            expr, shown = hs_query.parse(query)
         where, args = [], []
         if coll:
             where.append("d.coll=?"); args.append(coll)
@@ -220,7 +228,25 @@ class Index:
             where.append("d.rel LIKE ?"); args.append(folder.strip("/").replace("\\", "/") + "/%")
         cond = (" AND " + " AND ".join(where)) if where else ""
         results = []
-        if expr:
+        if rx is not None:
+            # 正規表現は、索引では引けないので、絞り込みに合う区画の本文を、そのまま（正規化せずに）読んで当てる
+            rows = self.db.execute(
+                "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
+                " s.heading, s.line, s.text, 0 AS score FROM sec s JOIN docs d ON d.id = s.doc_id WHERE 1=1" + cond + " ORDER BY d.id, s.ord", args)
+            seen = {}
+            for r in rows:
+                m = rx.search(r["text"] or "")
+                if not m or m.end() == m.start() and False:
+                    continue
+                if r["doc_id"] in seen:
+                    seen[r["doc_id"]]["more"] += 1
+                    continue
+                seen[r["doc_id"]] = d = self._result(r, [m.group(0)] if m.group(0) else [])
+                d["more"] = 0
+                results.append(d)
+                if len(results) >= 4000:
+                    break
+        elif expr:
             rows = self.db.execute(
                 "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
                 " s.heading, s.line, s.text, bm25(fts, 6.0, 1.0) AS score"
@@ -277,9 +303,9 @@ def snippet(text, words, width=60):
     flat = "".join(norm)
     best = None
     for w in words:
-        m = hs_text.loose_re(hs_text.normalize(w)).search(flat)
-        if m and (best is None or m.start() < best[0]):
-            best = (m.start(), m.end() - m.start())
+        k = flat.find(hs_text.normalize(w))
+        if k >= 0 and (best is None or k < best[0]):
+            best = (k, len(hs_text.normalize(w)))
     if best is None:
         s = " ".join(text.split())
         return s[:width * 2]

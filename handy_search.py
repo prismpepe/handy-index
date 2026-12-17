@@ -167,16 +167,16 @@ class Api:
                 str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
                 date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
                 has_attach=True if p.get("has_attach") else None, unsearchable_only=bool(p.get("unsearchable")),
-                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200)
+                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")))
         except hs_query.QueryError as e:
             return {"error": str(e)}
         except Exception as e:
             applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
-        words = hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else []
+        words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
         return {"results": results, "words": words, "count": len(results)}
 
-    def get_detail(self, doc_id, line=None, words=None):
+    def get_detail(self, doc_id, line=None, words=None, regex=None):
         """選んだ結果の、区画の本文（語に印を付けた HTML）と、出典・注意・添付。"""
         d = self.idx.get_doc(int(doc_id))
         if not d:
@@ -188,7 +188,7 @@ class Api:
         text = row["text"] if row else ""
         orig, how = hs_source.original_of(d["path"], d["origin"])
         return {"title": d["title"], "path": d["path"], "kind": d["kind"], "date": d["date"], "origin": d["origin"] or {}, "notes": d["notes"] or [],
-                "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark(text, words or []),
+                "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark_re(text, regex) if regex else _mark(text, words or []),
                 "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
 
@@ -262,9 +262,10 @@ def _mark(text, words):
         nw = hs_text.normalize(w)
         if not nw:
             continue
-        for m in hs_text.loose_re(nw).finditer(flat):
-            if m.end() > m.start():
-                spans.append((idx[m.start()], idx[m.end() - 1] + 1))
+        k = flat.find(nw)
+        while k >= 0:
+            spans.append((idx[k], idx[k + len(nw) - 1] + 1))
+            k = flat.find(nw, k + len(nw))
     spans.sort()
     out, pos = [], 0
     for a, b in spans:
@@ -276,6 +277,22 @@ def _mark(text, words):
         out.append(html.escape(text[pos:a]))
         out.append("<mark>%s</mark>" % html.escape(text[a:b]))
         pos = b
+    out.append(html.escape(text[pos:]))
+    return "".join(out)
+
+
+def _mark_re(text, pattern):
+    import re
+    try:
+        rx = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+    except re.error:
+        return html.escape(text)
+    out, pos = [], 0
+    for m in rx.finditer(text):
+        if m.end() == m.start():
+            continue
+        out += [html.escape(text[pos:m.start()]), "<mark>%s</mark>" % html.escape(m.group(0))]
+        pos = m.end()
     out.append(html.escape(text[pos:]))
     return "".join(out)
 

@@ -91,7 +91,6 @@ def test_日本語は2文字ずつ_英数字は1語_全角半角と大小を統�
     assert hs_text.tokens("修繕積立金") == ["修繕", "繕積", "積立", "立金"]
     assert hs_text.tokens("ＡＢＣ建設") == ["abc", "建設"]
     assert hs_text.tokens("ゴミ出し、ルール") == ["ゴミ", "ミ出", "出し", "ルー", "ール"]       # 長音は日本語の文字、読点は区切り
-    assert hs_text.tokens("スクエア ダウン\nローダー") == hs_text.tokens("スクエアダウンローダー")      # 日本語のあいだの空白・折り返しは、無いものとして扱う
     assert hs_text.tokens("abc 修繕") == ["abc", "修繕"]
     assert hs_text.tokens("管") == ["管"]
     assert hs_text.tokens("11月 24日") == ["11", "月", "24", "日"]
@@ -103,7 +102,7 @@ def test_検索の式_AND_OR_除外_フレーズ():
     assert hs_query.parse("修繕 総会")[0] == '(("修繕" AND "総会"))'
     assert hs_query.parse("修繕 OR 総会")[0] == '(("修繕") OR ("総会"))'
     assert hs_query.parse('修繕 -ゴミ')[0] == '(("修繕")) NOT ("ゴミ")'
-    assert hs_query.parse('"積立金 残高"')[0] == '(("積立 立金 金残 残高"))'                 # 日本語のあいだの空白は無いものとして扱う
+    assert hs_query.parse('"積立金 残高"')[0] == '(("積立 立金 残高"))'                 # 空白は、語の区切り（語のあいだの空白を、無いものにはしない）
     assert hs_query.parse("") == ("", [])
     with pytest.raises(hs_query.QueryError):
         hs_query.parse("管")                                                   # 1 文字の日本語は、案内して、受け付けない
@@ -212,18 +211,22 @@ def test_元の文書を求める_隣の原本_出典_名前の規則(tmp_path):
     assert hs_source.original_of(os.path.join(d, "none.md")) == (None, "")
 
 
-def test_見出しの空白_折り返しをまたいでも見つかり_印も付く(tmp_path):
+def test_検索語は変えない_空白をまたぐ語は_正規表現で探す(tmp_path):
     import handy_search
     root = str(tmp_path / "d")
-    put(root, "a.pdf.md", "# くらしスクエア ダウンローダー\n\nマンション管理組合向けの文書を自動的にダウン\nロードするアプリです。\n")
+    put(root, "a.pdf.md", "# くらしスクエア ダウンローダー\n\n自動的にダウン\nロードするアプリです。電話は 03-1234-5678 です。\n")
     idx = hs_index.Index(":memory:")
     idx.set_collection("c", [root])
     idx.update("c")
-    r = idx.search("スクエアダウンローダ")
-    assert len(r) == 1
-    assert idx.search("自動的にダウンロード")                                   # 行の折り返しをまたぐ
-    assert "ダウン\nロード" in handy_search._mark("自動的にダウン\nロードする", ["ダウンロード"]).replace("</mark>", "").replace("<mark>", "")
-    assert "<mark>ダウン\nロード</mark>" in handy_search._mark("自動的にダウン\nロードする", ["ダウンロード"])
+    assert idx.search("スクエアダウンローダ") == []                         # 語は、そのまま探す（空白を勝手に無視しない）
+    assert len(idx.search("スクエア", regex=False)) == 1
+    assert len(idx.search(r"スクエア\s*ダウンローダ", regex=True)) == 1      # 正規表現は、本文をそのまま読む
+    assert len(idx.search(r"ダウン\s*ロード", regex=True)) == 1
+    assert len(idx.search(r"0\d-\d{4}-\d{4}", regex=True)) == 1
+    assert idx.search(r"ダウンロード", regex=True) == []
+    with pytest.raises(hs_query.QueryError):
+        idx.search("(", regex=True)
+    assert "<mark>ダウン\nロード</mark>" in handy_search._mark_re("自動的にダウン\nロードする", r"ダウン\s*ロード")
 
 
 def test_ファイル名でも見つかる_索引の版が変わると作り直す(tmp_path):
