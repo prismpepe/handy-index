@@ -1,0 +1,71 @@
+"""Handy Search の画面を、実際のウィンドウで確かめる（OS のダイアログは出さない。設定は一時フォルダー）。
+
+    ..\\HandyConvert\\.venv\\Scripts\\python tests\\gui_check.py
+"""
+import os, sys, tempfile, threading, time, shutil
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+os.environ['APPDATA'] = tempfile.mkdtemp(prefix='hs_appdata_')
+import webview
+import handy_search
+
+root = tempfile.mkdtemp(prefix='hs_docs_')
+def put(rel, text):
+    p = os.path.join(root, *rel.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'w', encoding='utf-8', newline='\n').write(text)
+sys.path.insert(0, os.path.dirname(__file__))
+from test_core import MAIL, PDFMD
+put('理事会案内.md', MAIL); put('理事会案内_attachments/議案.pdf.md', PDFMD); put('理事会案内_attachments/議案.pdf', 'x')
+put('メモ.md', '# 雑記\n\nゴミ出しのルールを決める。\n')
+
+api = handy_search.Api()
+w = webview.create_window('t', html=handy_search.build_html(), js_api=api, width=1300, height=850, x=20, y=20)
+api._window = w
+results = []
+def js(c): return w.evaluate_js(c)
+def check(name, got, want):
+    ok = got == want; results.append(ok)
+    print(('OK ' if ok else 'NG ') + name + ('' if ok else f'\n    実際: {got!r}\n    期待: {want!r}'), flush=True)
+def waitfor(cond, sec=10):
+    t = time.time()
+    while time.time() - t < sec:
+        if js(cond): return True
+        time.sleep(0.2)
+    return False
+
+def run():
+    t0 = time.time()
+    time.sleep(10)
+    check('初回は、対象の画面が開く', waitfor("document.getElementById('dlgColl').open", 30), True)
+    print('dialog after', round(time.time()-t0,1), flush=True)
+    api.add_collection('管理組合', [root])
+    js("renderColls()"); time.sleep(0.5)
+    check('対象の一覧に出る', js("document.querySelectorAll('#collList .coll').length >= 1"), True)
+    js("document.querySelector('[data-act=upd]').click()")
+    check('索引ができる', waitfor("document.querySelector('#collList').textContent.includes('3 件を索引済み')"), True)
+    js("document.getElementById('cClose').click()"); time.sleep(0.5)
+    js("document.getElementById('q').value='修繕積立金'; document.getElementById('btnGo').click()"); time.sleep(1.2)
+    check('検索結果が出る（メールと PDF の 2 件）', js("document.querySelectorAll('.item').length"), 2)
+    check('語に印が付く', js("document.querySelectorAll('.item .s mark').length > 0"), True)
+    check('詳細に、本文と印が出る', js("document.querySelectorAll('#excerpt mark').length > 0"), True)
+    js("[...document.querySelectorAll('.item')].find(e => e.textContent.includes('メール')).click()"); time.sleep(0.8)
+    check('注意が出る（検索できない書類）', js("document.querySelector('#detail').textContent.includes('一部の文字を取れていません')"), True)
+    js("document.getElementById('q').value='管'; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    check('日本語 1 文字は、案内が出る', js("document.getElementById('summary').textContent.includes('2 文字以上')"), True)
+    js("document.getElementById('q').value='ゴミ'; document.getElementById('fKind').value='メール'; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    check('種類で絞ると 0 件', js("document.getElementById('summary').textContent.startsWith('0 件')"), True)
+    js("document.getElementById('fKind').value=''; document.getElementById('q').value=''; document.getElementById('fUns').checked=true; document.getElementById('btnGo').click()"); time.sleep(0.8)
+    check('「検索できない書類」だけの一覧', js("document.querySelectorAll('.item').length"), 1)
+    # 開く（実際には起動しない: 引数の組み立てだけ確かめる）
+    launched = []
+    import subprocess
+    orig = subprocess.Popen
+    subprocess.Popen = lambda *a, **k: launched.append(a[0]) or None
+    try:
+        r = api.open_viewer(api.idx.search('駐車場')[0]['doc_id'], 17, '駐車場')
+    finally:
+        subprocess.Popen = orig
+    check('Viewer の起動引数に --line と --find が付く（見つからなければ関連づけ）', (r.get('via') == '関連づけ') or ('--line' in launched[0] and '--find' in launched[0]), True)
+    print('RESULT', sum(results), '/', len(results), flush=True)
+    os._exit(0)
+
+threading.Thread(target=lambda: (lambda: None)() or run(), daemon=True).start()
+webview.start()

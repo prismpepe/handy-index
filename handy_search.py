@@ -1,0 +1,280 @@
+"""Handy Search（Windows）: Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索する。
+
+使い方:
+    HandySearch.exe
+
+画面は Edge の WebView2。索引と検索の中核は hs_index.py（画面に依存しない）。共通部品は handy_core。
+通信しない。索引は %APPDATA%\\HandySearch\\ に置く。対象のフォルダーには、何も書かない。
+索引の更新は別スレッドで動かし、進み具合は画面が poll_update() で取りに来る（ワーカーから画面の部品を触らない）。
+"""
+import html
+import json
+import os
+import subprocess
+import sys
+import threading
+
+from handy_core import dialogs, runtime
+
+import applog
+import hs_index
+import hs_query
+import hs_source
+import hs_text
+import winplace
+
+APP_NAME = "Handy Search"
+APP_VERSION = "0.1.0"
+APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
+APP_DIR = "HandySearch"
+REPO_URL = "https://github.com/prismpepe/handy-search"
+
+settings = runtime.Settings(APP_DIR)
+applog.configure(os.path.join(os.path.dirname(settings.path()), "HandySearch.log"), True)
+
+
+def resource_path(name):
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, name)
+
+
+def db_path():
+    return os.path.join(os.path.dirname(settings.path()), "index.db")
+
+
+def _exe_candidates(name):
+    here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+    return [os.path.join(here, name), os.path.join(os.path.dirname(here), name)]
+
+
+class Api:
+    def __init__(self, index=None):
+        self._window = None
+        self._index = index
+        self._lock = threading.Lock()
+        self._upd = {"running": False, "coll": "", "done": 0, "total": 0, "path": "", "stats": None, "error": "", "cancel": False}
+
+    # ---- 索引（画面から呼ぶたびに、同じ接続を使う。SQLite は、スレッドをまたいで使う） ----
+    @property
+    def idx(self):
+        if self._index is None:
+            self._index = hs_index.Index(db_path())
+        return self._index
+
+    def _prefs(self):
+        return settings.load().get("prefs", {})
+
+    def set_prefs(self, prefs):
+        if isinstance(prefs, dict):
+            data = settings.load()
+            merged = dict(data.get("prefs", {}))
+            merged.update({k: v for k, v in prefs.items() if isinstance(k, str) and isinstance(v, (str, int, bool))})
+            data["prefs"] = merged
+            settings.save(data)
+        return True
+
+    # ---- 状態・コレクション ----
+    def get_state(self):
+        colls = []
+        for name, roots in self.idx.collections().items():
+            colls.append({"name": name, "roots": roots, **self.idx.stats(name)})
+        return {"version": APP_VERSION, "collections": colls, "prefs": self._prefs(), "update": self.poll_update(),
+                "kinds": [r[0] for r in self.idx.db.execute("SELECT DISTINCT kind FROM docs ORDER BY kind")]}
+
+    def pick_folder(self):
+        return {"path": dialogs.pick_folder(None) or ""}
+
+    def add_collection(self, name, roots):
+        name = " ".join(str(name or "").split())
+        roots = [os.path.abspath(str(r)) for r in (roots or []) if os.path.isdir(str(r))]
+        if not name:
+            return {"error": "名前を入力してください。"}
+        if not roots:
+            return {"error": "検索の対象のフォルダーを選んでください。"}
+        self.idx.set_collection(name, roots)
+        applog.log("コレクションを保存: %s %s" % (name, roots))
+        return {"ok": True}
+
+    def remove_collection(self, name):
+        self.idx.delete_collection(str(name))
+        return {"ok": True}
+
+    # ---- 索引の更新（別スレッド）----
+    def update_index(self, name):
+        with self._lock:
+            if self._upd["running"]:
+                return {"error": "索引を更新中です。"}
+            if str(name) not in self.idx.collections():
+                return {"error": "コレクションがありません。"}
+            self._upd.update(running=True, coll=str(name), done=0, total=0, path="", stats=None, error="", cancel=False)
+        threading.Thread(target=self._update_worker, args=(str(name),), daemon=True).start()
+        return {"ok": True}
+
+    def _update_worker(self, name):
+        try:
+            # 別スレッドでは、別の接続を使う（SQLite の接続は、同時に使わない）
+            idx = hs_index.Index(db_path()) if self._index is None or self._index.path != ":memory:" else self._index
+            def progress(done, total, path):
+                self._upd.update(done=done, total=total, path=path)
+            stats = idx.update(name, progress=progress, cancel=lambda: self._upd["cancel"])
+            self._upd["stats"] = stats
+            applog.log("索引を更新: %s %s" % (name, stats))
+            if idx is not self._index:
+                idx.close()
+        except Exception as e:
+            applog.log("索引の更新に失敗: %s: %s" % (type(e).__name__, e))
+            self._upd["error"] = "索引を更新できませんでした（%s: %s）" % (type(e).__name__, e)
+        finally:
+            self._upd["running"] = False
+
+    def cancel_update(self):
+        self._upd["cancel"] = True
+        return True
+
+    def poll_update(self):
+        return dict(self._upd)
+
+    # ---- 検索 ----
+    def search(self, params):
+        p = params if isinstance(params, dict) else {}
+        try:
+            results = self.idx.search(
+                str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
+                date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
+                has_attach=True if p.get("has_attach") else None, unsearchable_only=bool(p.get("unsearchable")),
+                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200)
+        except hs_query.QueryError as e:
+            return {"error": str(e)}
+        except Exception as e:
+            applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
+            return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
+        words = hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else []
+        return {"results": results, "words": words, "count": len(results)}
+
+    def get_detail(self, doc_id, line=None, words=None):
+        """選んだ結果の、区画の本文（語に印を付けた HTML）と、出典・注意・添付。"""
+        d = self.idx.get_doc(int(doc_id))
+        if not d:
+            return {"error": "索引にありません。"}
+        row = self.idx.db.execute(
+            "SELECT heading, line, text FROM sec WHERE doc_id=? AND line<=? ORDER BY line DESC LIMIT 1", (d["id"], int(line or 1))).fetchone()
+        if row is None:
+            row = self.idx.db.execute("SELECT heading, line, text FROM sec WHERE doc_id=? ORDER BY ord LIMIT 1", (d["id"],)).fetchone()
+        text = row["text"] if row else ""
+        orig, how = hs_source.original_of(d["path"], d["origin"])
+        return {"title": d["title"], "path": d["path"], "kind": d["kind"], "date": d["date"], "origin": d["origin"] or {}, "notes": d["notes"] or [],
+                "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark(text, words or []),
+                "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
+                "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
+
+    def skipped(self, coll=None):
+        return self.idx.skipped(coll or None)
+
+    # ---- 開く ----
+    def _target(self, doc_id):
+        d = self.idx.get_doc(int(doc_id))
+        return d if d and os.path.exists(d["path"]) else None
+
+    def open_original(self, doc_id):
+        d = self._target(doc_id)
+        if not d:
+            return {"error": "ファイルがありません（移動・削除された可能性があります。索引を更新してください）。"}
+        orig, how = hs_source.original_of(d["path"], d["origin"])
+        if not orig:
+            return {"error": "元の文書の場所が分かりません。Markdown を開きます。", "fallback": self.open_md(doc_id)}
+        os.startfile(orig)
+        return {"ok": True, "path": orig, "how": how}
+
+    def _launch(self, key, exe_name, path, line, find):
+        exe = self._prefs().get(key) or next((c for c in _exe_candidates(exe_name) if os.path.isfile(c)), "")
+        args = [path] + (["--line", str(int(line))] if line else []) + (["--find", find] if find else [])
+        if exe and os.path.isfile(exe):
+            subprocess.Popen([exe] + args)
+            return {"ok": True, "via": exe}
+        os.startfile(path)                                           # Viewer / Editor が見つからなければ、関連づけられたアプリで開く
+        return {"ok": True, "via": "関連づけ", "note": "%s が見つからないので、関連づけられたアプリで開きました。" % exe_name}
+
+    def open_viewer(self, doc_id, line=None, find=None):
+        d = self._target(doc_id)
+        return self._launch("viewer_path", "MarkdownViewer.exe", d["path"], line, find) if d else {"error": "ファイルがありません。"}
+
+    def open_editor(self, doc_id, line=None, find=None):
+        d = self._target(doc_id)
+        return self._launch("editor_path", "MarkdownEditor.exe", d["path"], line, find) if d else {"error": "ファイルがありません。"}
+
+    def open_md(self, doc_id):
+        d = self._target(doc_id)
+        if not d:
+            return {"error": "ファイルがありません。"}
+        os.startfile(d["path"])
+        return {"ok": True}
+
+    def reveal(self, doc_id):
+        d = self._target(doc_id)
+        if not d:
+            return {"error": "ファイルがありません。"}
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(d["path"])])
+        return {"ok": True}
+
+    def copy_text(self, text):
+        from handy_core import clipboard
+        return bool(clipboard.set_text(str(text or "")))
+
+    def open_external(self, url):
+        return runtime.open_external(url)
+
+
+def _mark(text, words):
+    """本文を HTML にして、検索の語（正規化して一致するもの）に <mark> を付ける。"""
+    norm, idx = [], []
+    for i, ch in enumerate(text):
+        n = hs_text.normalize(ch)
+        norm.append(n)
+        idx.extend([i] * len(n))
+    flat = "".join(norm)
+    spans = []
+    for w in words:
+        nw = hs_text.normalize(w)
+        if not nw:
+            continue
+        k = flat.find(nw)
+        while k >= 0:
+            spans.append((idx[k], idx[k + len(nw) - 1] + 1))
+            k = flat.find(nw, k + len(nw))
+    spans.sort()
+    out, pos = [], 0
+    for a, b in spans:
+        if a < pos:
+            if b > pos:
+                out.append("<mark>%s</mark>" % html.escape(text[pos:b]))
+                pos = b
+            continue
+        out.append(html.escape(text[pos:a]))
+        out.append("<mark>%s</mark>" % html.escape(text[a:b]))
+        pos = b
+    out.append(html.escape(text[pos:]))
+    return "".join(out)
+
+
+def build_html():
+    with open(resource_path("ui.html"), encoding="utf-8") as f:
+        return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
+
+
+def main():
+    runtime.set_dpi_mode()
+    import webview
+    geo = settings.load().get("window") or {}
+    place = winplace.initial_placement(geo)
+    applog.log("起動: %s / Python %s" % (APP_TITLE, sys.version.split()[0]))
+    sys.excepthook = lambda t, v, tb: applog.log("未処理の例外: %s: %s" % (t.__name__, v))
+    api = Api()
+    window = webview.create_window(APP_TITLE, html=build_html(), js_api=api, min_size=(900, 600), **place)
+    api._window = window
+    window.events.loaded += lambda: winplace.restore(window, geo)
+    window.events.closing += lambda: (applog.log("終了します"), winplace.save(window, settings))
+    webview.start()
+
+
+if __name__ == "__main__":
+    main()

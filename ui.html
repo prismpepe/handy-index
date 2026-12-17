@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__APP_NAME__ v__APP_VERSION__</title>
+<style>
+:root { --bg: #ffffff; --fg: #1f2328; --muted: #4b535c; --border: #afb8c1; --panel: #f6f8fa; --accent: #1f6feb; --accent-fg: #fff; --warn: #7d4e00; --warn-bg: #fff4d6; --danger: #b42318; --mark: #ffe58a; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d1117; --fg: #f0f6fc; --muted: #b1bac4; --border: #4c555f; --panel: #161b22; --accent: #2f81f7; --warn: #f2cc60; --warn-bg: #4a3a0b; --danger: #ff8a80; --mark: #6b5400; }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 "Yu Gothic UI", "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+button, select, input { font: inherit; color: var(--fg); }
+button { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); font-weight: 600; }
+select, input[type=text], input[type=date] { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
+#head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); }
+#head h1 { font-size: 16px; margin: 0; flex: 1; }
+#bar { display: flex; gap: 8px; padding: 10px 14px 4px; }
+#q { flex: 1; font-size: 16px; padding: 7px 10px; }
+#filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 4px 14px 8px; font-size: 13.5px; color: var(--muted); border-bottom: 1px solid var(--border); }
+#filters label { display: inline-flex; align-items: center; gap: 4px; }
+#main { flex: 1; min-height: 0; display: flex; }
+#list { flex: none; width: 46%; min-width: 360px; overflow: auto; border-right: 1px solid var(--border); }
+#detail { flex: 1; min-width: 0; overflow: auto; padding: 12px 18px; }
+.item { padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); cursor: pointer; }
+.item:hover { background: var(--panel); }
+.item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+.item .t { font-weight: 600; word-break: break-all; }
+.item .m { font-size: 12.5px; color: var(--muted); }
+.item .s { font-size: 13.5px; margin-top: 2px; word-break: break-all; }
+.badge { display: inline-block; font-size: 11.5px; border: 1px solid var(--border); border-radius: 10px; padding: 0 7px; margin-right: 4px; color: var(--muted); }
+.badge.warn { color: var(--warn); background: var(--warn-bg); border-color: transparent; }
+#summary { padding: 6px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--bg); }
+#summary.err { color: var(--danger); font-weight: 600; }
+#detail h2 { margin: 0 0 4px; font-size: 18px; word-break: break-all; }
+#detail .src { font-size: 12.5px; color: var(--muted); word-break: break-all; margin-bottom: 8px; }
+#detail .btns { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#excerpt { white-space: pre-wrap; word-break: break-all; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--panel); font-size: 14px; line-height: 1.7; }
+.note { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 6px 12px; margin: 6px 0; font-size: 13.5px; }
+#welcome { color: var(--muted); line-height: 1.8; padding: 16px 20px; }
+#welcome h2 { color: var(--fg); margin: 0 0 6px; font-size: 17px; }
+dialog { border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); width: 680px; max-width: 94%; padding: 16px 20px; }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+.coll { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.coll .roots { font-size: 12.5px; color: var(--muted); word-break: break-all; }
+.coll .row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+progress { flex: 1; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div id="head"><h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">変換した文書・メールを、まとめて探す</span></h1>
+  <button id="btnColl">検索の対象・索引...</button><button id="btnAbout">このアプリについて</button></div>
+<div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button></div>
+<div id="filters">
+  <label>対象 <select id="fColl"></select></label>
+  <label>種類 <select id="fKind"><option value="">すべて</option></select></label>
+  <label>期間 <input type="date" id="fFrom"> ～ <input type="date" id="fTo"></label>
+  <label>差出人 <input type="text" id="fSender" size="12"></label>
+  <label><input type="checkbox" id="fAttach"> 添付あり</label>
+  <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
+  <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
+</div>
+<div id="main">
+  <div id="list"><div id="summary">　</div><div id="items"></div>
+    <div id="welcome"><h2>はじめに</h2>
+      <ol><li>右上の「検索の対象・索引...」で、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
+      <li>「索引を作る」を押します（数十秒。次からは、変わったものだけを読み直します）。</li>
+      <li>上の欄に語を入れて、「探す」を押します。</li></ol>
+      通信はしません。索引は、このパソコンの中（設定のフォルダー）だけに置きます。対象のフォルダーには、何も書きません。</div></div>
+  <div id="detail"></div>
+</div>
+<dialog id="dlgColl"><h3 style="margin-top:0">検索の対象・索引</h3><div id="collList"></div>
+  <div class="coll"><b>対象を足す</b>
+    <div class="row"><input type="text" id="cName" placeholder="名前（例: 管理組合）" size="16"><input type="text" id="cRoot" placeholder="フォルダー" readonly style="flex:1"><button id="cPick">選ぶ...</button><button id="cAdd" class="primary">足す</button></div>
+    <div id="cMsg" class="roots"></div></div>
+  <div style="text-align:right"><button id="cClose">閉じる</button></div></dialog>
+<dialog id="dlgAbout"><h3 style="margin-top:0">__APP_NAME__ v__APP_VERSION__</h3>
+  <p>Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索します。通信はしません。</p>
+  <p>画面の「元の文書を開く」は、メール・PDF・Word などの原本を、「Viewer / Editor で開く」は、該当の位置へ移って Markdown を開きます。</p>
+  <div style="text-align:right"><button id="aClose">閉じる</button></div></dialog>
+<script>
+const $ = id => document.getElementById(id);
+let api = null, state = null, last = null, cur = null, kindsSet = false, words = [];
+const KIND_ORDER = ["メール", "zip", "PDF", "Word", "Excel", "PowerPoint", "HTML", "テキスト", "Markdown"];
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
+function params() {
+  return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], date_from: $('fFrom').value, date_to: $('fTo').value,
+           sender: $('fSender').value.trim(), has_attach: $('fAttach').checked, unsearchable: $('fUns').checked, order: $('fOrder').value };
+}
+async function refreshState() {
+  state = await api.get_state();
+  const sel = $('fColl').value;
+  $('fColl').innerHTML = state.collections.map(c => `<option>${esc(c.name)}</option>`).join('') || '<option value="">（未設定）</option>';
+  if (sel) $('fColl').value = sel;
+  const ks = state.kinds.slice().sort((a, b) => (KIND_ORDER.indexOf(a) + 99) % 99 - (KIND_ORDER.indexOf(b) + 99) % 99);
+  const k0 = $('fKind').value;
+  $('fKind').innerHTML = '<option value="">すべて</option>' + ks.map(k => `<option>${esc(k)}</option>`).join('');
+  $('fKind').value = k0;
+}
+async function doSearch() {
+  const p = params();
+  if (!p.coll) { setSummary('先に、右上の「検索の対象・索引...」で、検索の対象を作ってください。', true); return; }
+  if (!p.q.trim() && !p.unsearchable && !p.sender && !p.has_attach && !p.kinds.length && !p.date_from && !p.date_to) { setSummary('探す語を入れてください。', true); return; }
+  const r = await api.search(p);
+  $('welcome').hidden = true;
+  if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
+  last = r; words = r.words;
+  setSummary(`${r.count} 件${r.count >= 200 ? '（上位 200 件まで）' : ''}`);
+  $('items').innerHTML = r.results.map((x, i) => `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
+    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
+    <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
+    <div class="s">${snippetHtml(x.snippet)}</div></div>`).join('');
+  $('detail').innerHTML = '';
+  if (r.results.length) select(0);
+}
+function setSummary(t, err) { $('summary').textContent = t; $('summary').className = err ? 'err' : ''; }
+function snippetHtml(s) {
+  let h = esc(s);
+  for (const w of words) { const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); h = h.replace(new RegExp(e, 'gi'), m => '<mark>' + m + '</mark>'); }
+  return h;
+}
+async function select(i) {
+  document.querySelectorAll('.item').forEach(e => e.classList.toggle('sel', +e.dataset.i === i));
+  cur = last.results[i];
+  const d = await api.get_detail(cur.doc_id, cur.line, words);
+  if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
+  const o = d.origin || {};
+  const srcLine = [o.container ? '入れ物: ' + o.container : '', o.source ? '元: ' + o.source : '', o.path || ''].filter(Boolean).join('　');
+  $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
+    ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
+    ${(d.notes || []).map(n => `<div class="note">変換の注意: ${esc(n)}</div>`).join('')}
+    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bMd">Markdown を開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
+    <div id="msg" class="src"></div>
+    <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
+  const find = words[0] || '';
+  const run = async (fn, ...a) => { const r = await fn(...a); $('msg').textContent = r.error || r.note || ''; };
+  $('bOrig').onclick = () => run(api.open_original, cur.doc_id);
+  $('bView').onclick = () => run(api.open_viewer, cur.doc_id, cur.line, find);
+  $('bEdit').onclick = () => run(api.open_editor, cur.doc_id, cur.line, find);
+  $('bMd').onclick = () => run(api.open_md, cur.doc_id);
+  $('bShow').onclick = () => run(api.reveal, cur.doc_id);
+  $('bCopy').onclick = () => { api.copy_text(d.path); $('msg').textContent = 'パスをコピーしました。'; };
+}
+$('items').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
+$('btnGo').onclick = doSearch;
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+['fColl', 'fKind', 'fOrder', 'fAttach', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+// ---- 対象・索引 ----
+async function renderColls() {
+  await refreshState();
+  const u = state.update;
+  $('collList').innerHTML = state.collections.map((c, i) => `<div class="coll"><b>${esc(c.name)}</b>　<span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}</span>
+    <div class="roots">${c.roots.map(esc).join('<br>')}</div>
+    <div class="row"><button data-act="upd" data-n="${esc(c.name)}" class="primary" ${u.running ? 'disabled' : ''}>${c.docs ? '索引を更新する' : '索引を作る'}</button>
+    <button data-act="del" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>対象から外す</button>
+    ${u.running && u.coll === c.name ? `<progress max="${u.total || 1}" value="${u.done}"></progress><span class="roots">${u.done} / ${u.total}</span><button data-act="cancel">中止</button>` : ''}</div>
+    ${u.coll === c.name && !u.running && u.stats ? `<div class="roots">結果: 追加 ${u.stats.added}・更新 ${u.stats.updated}・変わらず ${u.stats.unchanged}・削除 ${u.stats.removed}${u.stats.cancelled ? '（中止しました）' : ''}</div>` : ''}
+    ${u.coll === c.name && u.error ? `<div class="note">${esc(u.error)}</div>` : ''}</div>`).join('') || '<div class="roots">まだ対象がありません。</div>';
+}
+let poll = null;
+function watch() { clearInterval(poll); poll = setInterval(async () => { await renderColls(); if (!state.update.running) { clearInterval(poll); poll = null; } }, 500); }
+$('collList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'upd') { const r = await api.update_index(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
+  if (b.dataset.act === 'cancel') await api.cancel_update();
+  if (b.dataset.act === 'del' && confirm('「' + b.dataset.n + '」を、検索の対象から外します（索引だけを消します。ファイルは消えません）。')) { await api.remove_collection(b.dataset.n); await renderColls(); }
+});
+$('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal(); if (state.update.running) watch(); };
+$('cPick').onclick = async () => { const r = await api.pick_folder(); if (r.path) $('cRoot').value = r.path; };
+$('cAdd').onclick = async () => { const r = await api.add_collection($('cName').value, [$('cRoot').value]); $('cMsg').textContent = r.error || ''; if (r.ok) { $('cName').value = ''; $('cRoot').value = ''; await renderColls(); } };
+$('cClose').onclick = async () => { $('dlgColl').close(); await refreshState(); };
+$('btnAbout').onclick = () => $('dlgAbout').showModal();
+$('aClose').onclick = () => $('dlgAbout').close();
+(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
+</script>
+</body>
+</html>

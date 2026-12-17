@@ -1,0 +1,280 @@
+"""索引（SQLite + FTS5）の作成・更新・検索。
+
+- 本文は、見出しごとの区画（sec）に分けて、分かち書きした文字列を FTS5（fts。rowid = sec.id）に入れる。
+- 更新は、更新日時とサイズが同じものは読み直さない。消えたものは外す。索引に入れなかったものは、理由つきで skipped に残す。
+- 検索のたびに、関連の強い順（BM25。見出しを重く）か、日付順で、文書ごとにまとめて返す。
+"""
+import json
+import os
+import re
+import sqlite3
+import time
+
+import hs_doc
+import hs_query
+import hs_text
+
+MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
+SCHEMA_VERSION = 1
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS colls (name TEXT PRIMARY KEY, roots TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS docs (
+  id INTEGER PRIMARY KEY, coll TEXT NOT NULL, path TEXT NOT NULL, rel TEXT NOT NULL, mtime REAL, size INTEGER,
+  kind TEXT, title TEXT, date TEXT, mail_from TEXT, mail_to TEXT, has_attach INTEGER DEFAULT 0, unsearchable INTEGER DEFAULT 0,
+  origin TEXT, notes TEXT, attachments TEXT, UNIQUE (coll, path));
+CREATE INDEX IF NOT EXISTS docs_coll ON docs (coll);
+CREATE TABLE IF NOT EXISTS sec (id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, ord INTEGER, heading TEXT, line INTEGER, text TEXT);
+CREATE INDEX IF NOT EXISTS sec_doc ON sec (doc_id);
+CREATE TABLE IF NOT EXISTS skipped (coll TEXT, path TEXT, reason TEXT, PRIMARY KEY (coll, path));
+CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(heading, body, tokenize='unicode61 remove_diacritics 0');
+"""
+
+
+def _iso(ts):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts))
+
+
+def _mail_date(s):
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})", s or "")
+    return "%s-%s-%sT%s:%s:%s" % m.groups() if m else None
+
+
+def _read_text(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    for enc in ("utf-8-sig", "cp932"):
+        try:
+            return data.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    return data.decode("utf-8", errors="replace")
+
+
+class Index:
+    def __init__(self, db_path):
+        self.path = db_path
+        if db_path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        self.db = sqlite3.connect(db_path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        if db_path != ":memory:":
+            self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.executescript(_SCHEMA)
+
+    def close(self):
+        self.db.close()
+
+    # ---- コレクション ----
+    def set_collection(self, name, roots):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO colls (name, roots) VALUES (?, ?)", (name, json.dumps(list(roots), ensure_ascii=False)))
+
+    def collections(self):
+        return {r["name"]: json.loads(r["roots"]) for r in self.db.execute("SELECT name, roots FROM colls ORDER BY name")}
+
+    def delete_collection(self, name):
+        with self.db:
+            ids = [r[0] for r in self.db.execute("SELECT id FROM docs WHERE coll=?", (name,))]
+            for i in ids:
+                self._drop_doc(i)
+            self.db.execute("DELETE FROM skipped WHERE coll=?", (name,))
+            self.db.execute("DELETE FROM colls WHERE name=?", (name,))
+
+    # ---- 更新 ----
+    def _drop_doc(self, doc_id):
+        for (sid,) in self.db.execute("SELECT id FROM sec WHERE doc_id=?", (doc_id,)).fetchall():
+            self.db.execute("DELETE FROM fts WHERE rowid=?", (sid,))
+        self.db.execute("DELETE FROM sec WHERE doc_id=?", (doc_id,))
+        self.db.execute("DELETE FROM docs WHERE id=?", (doc_id,))
+
+    @staticmethod
+    def _walk(root):
+        for dp, dn, fn in os.walk(root):
+            dn[:] = [d for d in dn if not d.startswith(".")]
+            for f in fn:
+                if f.lower().endswith(".md"):
+                    yield os.path.join(dp, f)
+
+    def update(self, name, progress=None, cancel=None):
+        """コレクションの索引を、差分で更新する。戻り値: 件数の辞書。progress(done, total, path)、cancel() が真なら中止。"""
+        roots = self.collections().get(name)
+        if roots is None:
+            raise KeyError(name)
+        files = {}
+        for r in roots:
+            for p in self._walk(r):
+                files[os.path.normcase(os.path.abspath(p))] = (os.path.abspath(p), r)
+        # 変換前の原本の .md（X.md）は、変換結果（X.md.md）が隣にあるとき、重複なので、索引に入れない
+        dup = {k for k in files if os.path.normcase(files[k][0]) + ".md" in files}
+        have = {r["path"]: r for r in self.db.execute("SELECT id, path, mtime, size FROM docs WHERE coll=?", (name,))}
+        stats = {"added": 0, "updated": 0, "unchanged": 0, "removed": 0, "skipped": 0, "total": len(files) - len(dup)}
+        done = 0
+        with self.db:
+            self.db.execute("DELETE FROM skipped WHERE coll=?", (name,))
+            for key, (path, root) in sorted(files.items()):
+                if cancel and cancel():
+                    stats["cancelled"] = True
+                    break
+                done += 1
+                if progress and (done % 20 == 0 or done == stats["total"]):
+                    progress(done, stats["total"], path)
+                if key in dup:
+                    self._skip(name, path, "変換前の原本（隣に変換結果の .md.md があります）")
+                    continue
+                try:
+                    st = os.stat(path)
+                except OSError as e:
+                    self._skip(name, path, "読めません（%s）" % e)
+                    stats["skipped"] += 1
+                    continue
+                old = have.pop(path, None)
+                if old and abs((old["mtime"] or 0) - st.st_mtime) < 1e-3 and old["size"] == st.st_size:
+                    stats["unchanged"] += 1
+                    continue
+                if st.st_size > MAX_FILE:
+                    self._skip(name, path, "大きすぎます（%d MB。上限 %d MB）" % (st.st_size // (1024 * 1024), MAX_FILE // (1024 * 1024)))
+                    stats["skipped"] += 1
+                    if old:
+                        self._drop_doc(old["id"])
+                    continue
+                try:
+                    text = _read_text(path)
+                except OSError as e:
+                    self._skip(name, path, "読めません（%s）" % e)
+                    stats["skipped"] += 1
+                    continue
+                if old:
+                    self._drop_doc(old["id"])
+                    stats["updated"] += 1
+                else:
+                    stats["added"] += 1
+                self._add_doc(name, path, root, st, text)
+            if not stats.get("cancelled"):
+                for path, old in have.items():          # 消えたもの
+                    self._drop_doc(old["id"])
+                    stats["removed"] += 1
+        return stats
+
+    def _skip(self, coll, path, reason):
+        self.db.execute("INSERT OR REPLACE INTO skipped (coll, path, reason) VALUES (?, ?, ?)", (coll, path, reason))
+
+    def _add_doc(self, coll, path, root, st, text):
+        info = hs_doc.read(path, text)
+        mail = info["mail"]
+        date = (_mail_date(mail["date"]) if mail else None) or _iso(st.st_mtime)
+        cur = self.db.execute(
+            "INSERT INTO docs (coll, path, rel, mtime, size, kind, title, date, mail_from, mail_to, has_attach, unsearchable, origin, notes, attachments)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (coll, path, os.path.relpath(path, root).replace("\\", "/"), st.st_mtime, st.st_size, info["kind"], info["title"], date,
+             mail["from"] if mail else None, ((mail["to"] + " " + mail["cc"]).strip() if mail else None),
+             1 if (mail and mail["attach_count"]) else 0, 1 if info["unsearchable"] else 0,
+             json.dumps(info["origin"], ensure_ascii=False), json.dumps(info["notes"], ensure_ascii=False),
+             json.dumps(mail["attachments"] if mail else [], ensure_ascii=False)))
+        doc_id = cur.lastrowid
+        for k, (heading, line, body) in enumerate(info["sections"]):
+            c = self.db.execute("INSERT INTO sec (doc_id, ord, heading, line, text) VALUES (?,?,?,?,?)", (doc_id, k, heading, line, body))
+            # 題（ファイル名）も、最初の区画の見出しに足して、題で見つかるようにする
+            h = heading if k else (info["title"] + " " + heading if heading != info["title"] else heading)
+            self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(h), hs_text.index_text(body)))
+
+    # ---- 検索 ----
+    def skipped(self, coll=None):
+        q = "SELECT coll, path, reason FROM skipped" + (" WHERE coll=?" if coll else "") + " ORDER BY path"
+        return [dict(r) for r in self.db.execute(q, (coll,) if coll else ())]
+
+    def stats(self, coll=None):
+        w, a = (" WHERE coll=?", (coll,)) if coll else ("", ())
+        return {"docs": self.db.execute("SELECT COUNT(*) FROM docs" + w, a).fetchone()[0],
+                "skipped": self.db.execute("SELECT COUNT(*) FROM skipped" + w, a).fetchone()[0],
+                "unsearchable": self.db.execute("SELECT COUNT(*) FROM docs WHERE unsearchable=1" + (" AND coll=?" if coll else ""), a).fetchone()[0]}
+
+    def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, has_attach=None,
+               unsearchable_only=False, folder=None, order="relevance", limit=100):
+        """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
+        expr, shown = hs_query.parse(query)
+        where, args = [], []
+        if coll:
+            where.append("d.coll=?"); args.append(coll)
+        if kinds:
+            where.append("d.kind IN (%s)" % ",".join("?" * len(kinds))); args += list(kinds)
+        if date_from:
+            where.append("d.date>=?"); args.append(date_from)
+        if date_to:
+            where.append("d.date<=?"); args.append(date_to + "T23:59:59" if len(date_to) == 10 else date_to)
+        if sender:
+            where.append("d.mail_from LIKE ?"); args.append("%" + sender + "%")
+        if has_attach is not None:
+            where.append("d.has_attach=?"); args.append(1 if has_attach else 0)
+        if unsearchable_only:
+            where.append("d.unsearchable=1")
+        if folder:
+            where.append("d.rel LIKE ?"); args.append(folder.strip("/").replace("\\", "/") + "/%")
+        cond = (" AND " + " AND ".join(where)) if where else ""
+        results = []
+        if expr:
+            rows = self.db.execute(
+                "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll,"
+                " s.heading, s.line, s.text, bm25(fts, 6.0, 1.0) AS score"
+                " FROM fts JOIN sec s ON s.id = fts.rowid JOIN docs d ON d.id = s.doc_id"
+                " WHERE fts MATCH ?" + cond + " ORDER BY score LIMIT 4000", [expr] + args).fetchall()
+            seen = {}
+            for r in rows:
+                if r["doc_id"] in seen:
+                    seen[r["doc_id"]]["more"] += 1
+                    continue
+                seen[r["doc_id"]] = d = self._result(r, shown)
+                d["more"] = 0
+                results.append(d)
+        else:
+            if not (where):
+                return []
+            rows = self.db.execute("SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll,"
+                                   " '' AS heading, 1 AS line, '' AS text, 0 AS score FROM docs d WHERE 1=1" + cond + " LIMIT 4000", args).fetchall()
+            results = [dict(self._result(r, []), more=0) for r in rows]
+        if order == "newest":
+            results.sort(key=lambda d: d["date"] or "", reverse=True)
+        elif order == "oldest":
+            results.sort(key=lambda d: d["date"] or "")
+        return results[:limit]
+
+    @staticmethod
+    def _result(r, shown):
+        return {"doc_id": r["doc_id"], "coll": r["coll"], "path": r["path"], "rel": r["rel"], "kind": r["kind"], "title": r["title"], "date": r["date"],
+                "from": r["mail_from"], "has_attach": bool(r["has_attach"]), "unsearchable": bool(r["unsearchable"]),
+                "origin": json.loads(r["origin"] or "{}"), "heading": r["heading"], "line": r["line"],
+                "snippet": snippet(r["text"], shown), "score": r["score"]}
+
+    def get_doc(self, doc_id):
+        r = self.db.execute("SELECT * FROM docs WHERE id=?", (doc_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        for k in ("origin", "notes", "attachments"):
+            d[k] = json.loads(d[k] or "null")
+        return d
+
+
+def snippet(text, words, width=60):
+    """区画の本文から、最初に見つかった語の前後を切り出す（語は、正規化して探す。全角半角・大小は区別しない）。"""
+    text = text or ""
+    if not text:
+        return ""
+    norm, idx = [], []
+    for i, ch in enumerate(text):
+        n = hs_text.normalize(ch)
+        norm.append(n)
+        idx.extend([i] * len(n))
+    flat = "".join(norm)
+    best = None
+    for w in words:
+        k = flat.find(hs_text.normalize(w))
+        if k >= 0 and (best is None or k < best[0]):
+            best = (k, len(hs_text.normalize(w)))
+    if best is None:
+        s = " ".join(text.split())
+        return s[:width * 2]
+    a, b = idx[best[0]], idx[min(best[0] + best[1] - 1, len(idx) - 1)] + 1
+    lo, hi = max(0, a - width), min(len(text), b + width)
+    return ("…" if lo else "") + " ".join(text[lo:hi].split()) + ("…" if hi < len(text) else "")

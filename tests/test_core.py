@@ -1,0 +1,210 @@
+"""索引と検索の核の試験。Convert の出力の形は、見本として、ここに写してある（Convert の書式が変わったら、ここが落ちて気付ける）。"""
+import os
+import sys
+import time
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import hs_doc  # noqa: E402
+import hs_index  # noqa: E402
+import hs_query  # noqa: E402
+import hs_source  # noqa: E402
+import hs_text  # noqa: E402
+
+# ---- Convert v0.4 の出力の見本 ----
+MAIL = """<!-- Handy Convert 出典
+source: 理事会案内.msg
+path: F:\\資料\\理事会案内.msg
+type: メール
+converted: 2026-12-17T10:00:00
+converter: Handy Convert
+-->
+
+# 第6回理事会のご案内
+
+- **差出人**: 山田 太郎 (yamada@example.com)
+- **宛先**: 鈴木 花子 (suzuki@example.com)
+- **日時**: 2026-11-15 18:40:38+09:00
+- **添付ファイル（2 件）**:
+
+| 添付ファイル | サイズ | Markdown | 状態 |
+| --- | --- | --- | --- |
+| [議案.pdf](理事会案内_attachments/議案.pdf) | 90 KB | [議案.pdf.md](理事会案内_attachments/議案.pdf.md) | 注意 1 件（文字のないページがあります） |
+| [スキャン.pdf](理事会案内_attachments/スキャン.pdf) | 1 MB | | Markdown にしていません: 文字が無く、変換できませんでした |
+
+<!--
+変換の注意（Handy Convert。このコメントは、表示されません。検索の対象にしないでください）
+- 「議案.pdf」: 文字のないページがあります（3、4 ページ）。画像だけのページは、OCR が必要です。
+-->
+
+---
+
+次回の理事会を開催します。修繕積立金の見直しを議題にします。
+"""
+
+PDFMD = """<!-- Handy Convert 出典
+source: 議案.pdf
+path: F:\\資料\\理事会案内.msg
+container: 理事会案内.msg
+type: PDF
+-->
+
+<!-- ページ 1 -->
+
+# 議案
+
+１．修繕積立金の残高報告
+２．ＡＢＣ建設の見積
+
+<!-- ページ 2 -->
+
+## 駐車場
+
+駐車場の空き状況は、ゼロ台です。
+"""
+
+
+def put(root, rel, text):
+    p = os.path.join(root, *rel.split("/"))
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    return p
+
+
+@pytest.fixture
+def coll(tmp_path):
+    root = str(tmp_path / "docs")
+    put(root, "理事会案内.md", MAIL)
+    put(root, "理事会案内_attachments/議案.pdf.md", PDFMD)
+    put(root, "理事会案内_attachments/議案.pdf", "dummy")
+    put(root, "メモ.md", "# 雑記\n\nゴミ出しのルールを決める。\n\n```\n# コードの中の見出し\n```\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("管理組合", [root])
+    idx.update("管理組合")
+    return idx, root
+
+
+# ---- 分かち書き ----
+def test_日本語は2文字ずつ_英数字は1語_全角半角と大小を統一():
+    assert hs_text.tokens("修繕積立金") == ["修繕", "繕積", "積立", "立金"]
+    assert hs_text.tokens("ＡＢＣ建設") == ["abc", "建設"]
+    assert hs_text.tokens("ゴミ出し、ルール") == ["ゴミ", "ミ出", "出し", "ルー", "ール"]       # 長音は日本語の文字、読点は区切り
+    assert hs_text.tokens("管") == ["管"]
+    assert hs_text.tokens("11月 24日") == ["11", "月", "24", "日"]
+    assert hs_text.tokens("ﾗｲｵﾝｽﾞ") == ["ライ", "イオ", "オン", "ンズ"]                          # 半角カナも統一
+
+
+# ---- 検索の式 ----
+def test_検索の式_AND_OR_除外_フレーズ():
+    assert hs_query.parse("修繕 総会")[0] == '(("修繕" AND "総会"))'
+    assert hs_query.parse("修繕 OR 総会")[0] == '(("修繕") OR ("総会"))'
+    assert hs_query.parse('修繕 -ゴミ')[0] == '(("修繕")) NOT ("ゴミ")'
+    assert hs_query.parse('"積立金 残高"')[0] == '(("積立 立金 残高"))'                 # フレーズは、語の並びのまま（空白は、語の区切り）
+    assert hs_query.parse("") == ("", [])
+    with pytest.raises(hs_query.QueryError):
+        hs_query.parse("管")                                                   # 1 文字の日本語は、案内して、受け付けない
+    with pytest.raises(hs_query.QueryError):
+        hs_query.parse("-ゴミ")
+    assert hs_query.parse("a")[0] == '(("a"))'                                 # 英数字は 1 文字から
+
+
+# ---- 文書の読み取り ----
+def test_出典_注意_メール_区画を読む():
+    info = hs_doc.read("理事会案内.md", MAIL)
+    assert info["origin"]["source"] == "理事会案内.msg" and info["kind"] == "メール"
+    assert info["mail"]["from"].startswith("山田 太郎") and info["mail"]["date"].startswith("2026-11-15")
+    assert info["mail"]["attach_count"] == 2
+    assert info["mail"]["attachments"][0] == {"name": "議案.pdf", "orig": "理事会案内_attachments/議案.pdf", "md": "理事会案内_attachments/議案.pdf.md"}
+    assert info["unsearchable"] is True and "文字のないページ" in info["notes"][0]
+    body = " ".join(t for _, _, t in info["sections"])
+    assert "変換の注意" not in body and "Handy Convert 出典" not in body           # コメントは、本文に入れない
+    pdf = hs_doc.read("議案.pdf.md", PDFMD)
+    assert pdf["origin"]["container"] == "理事会案内.msg" and pdf["kind"] == "PDF"
+    assert [(h, ln) for h, ln, _ in pdf["sections"] if h] == [("議案", 10), ("駐車場", 17)]       # 見出しの行番号（コメントの行も数える）
+    assert hs_doc.read("a.md", "# コード\n```\n# 見出しではない\n```\n")["sections"][0][0] == "コード"
+    assert len(hs_doc.read("a.md", "# コード\n```\n# 見出しではない\n```\n")["sections"]) == 1
+
+
+# ---- 索引と検索 ----
+def test_2文字の語_全角半角_AND_OR_除外_フレーズ(coll):
+    idx, root = coll
+    titles = lambda q, **k: sorted(r["title"] for r in idx.search(q, **k))
+    assert titles("修繕") == ["第6回理事会のご案内", "議案"]
+    assert titles("abc建設") == ["議案"]                                         # 全角の ＡＢＣ に当たる
+    assert titles("ＡＢＣ 建設") == ["議案"]
+    assert titles("修繕 駐車場") == []                                           # 区画をまたぐ AND は、当たらない（区画の中で判定）
+    assert titles("駐車場 ゼロ台") == ["議案"]
+    assert titles("ゴミ OR 駐車場") == ["議案", "雑記"]
+    assert titles("修繕 -見積") == ["第6回理事会のご案内"]                        # 議案は見積を含むので除く
+    assert titles('"積立金の見直し"') == ["第6回理事会のご案内"]
+    assert titles("コードの中の見出し") == ["雑記"]
+    assert titles("存在しない語") == []
+
+
+def test_結果は_題_見出し_行_前後の文を持ち_行番号は_元の行(coll):
+    idx, root = coll
+    r = [x for x in idx.search("駐車場の空き") if x["title"] == "議案"][0]
+    assert r["heading"] == "駐車場" and r["line"] == 17 and "空き状況" in r["snippet"]
+    assert r["origin"]["container"] == "理事会案内.msg" and r["kind"] == "PDF"
+    r2 = idx.search("見直し")[0]
+    assert "修繕積立金の見直し" in r2["snippet"] and r2["kind"] == "メール"
+    assert idx.search("題で探す") == [] and idx.search("雑記")[0]["title"] == "雑記"           # 題でも見つかる
+
+
+def test_絞り込み_種類_期間_差出人_添付_検索できない書類(coll):
+    idx, root = coll
+    assert [r["title"] for r in idx.search("理事会", kinds=["メール"])] == ["第6回理事会のご案内"]
+    assert idx.search("修繕", kinds=["PDF"])[0]["title"] == "議案"
+    assert [r["title"] for r in idx.search("理事会", date_from="2026-11-01", date_to="2026-11-30")] == ["第6回理事会のご案内"]
+    assert idx.search("理事会", date_from="2026-12-01") == [] or all(r["kind"] != "メール" for r in idx.search("理事会", date_from="2026-12-01"))
+    assert [r["title"] for r in idx.search("理事会", sender="yamada")] == ["第6回理事会のご案内"]
+    assert [r["title"] for r in idx.search("理事会", has_attach=True)] == ["第6回理事会のご案内"]
+    un = idx.search("", unsearchable_only=True)                                  # 語なしで、「検索できない書類」だけの一覧
+    assert [r["title"] for r in un] == ["第6回理事会のご案内"]
+    assert idx.stats()["unsearchable"] == 1
+    assert [r["title"] for r in idx.search("修繕", folder="理事会案内_attachments")] == ["議案"]
+
+
+def test_更新_差分_変更_削除_上限(coll, tmp_path):
+    idx, root = coll
+    s = idx.update("管理組合")
+    assert (s["added"], s["updated"], s["unchanged"], s["removed"]) == (0, 0, 3, 0)          # 変わらなければ、読み直さない
+    p = put(root, "メモ.md", "# 雑記\n\n新しい語はコンクリートです。\n")
+    os.utime(p, (time.time() + 5, time.time() + 5))
+    put(root, "新規.md", "# 新規\n\n追加した文書\n")
+    os.remove(os.path.join(root, "理事会案内_attachments", "議案.pdf.md"))
+    s = idx.update("管理組合")
+    assert (s["added"], s["updated"], s["removed"]) == (1, 1, 1)
+    assert idx.search("ゴミ") == [] and [r["title"] for r in idx.search("コンクリート")] == ["雑記"]
+    assert idx.search("議案書") == [] and [r["title"] for r in idx.search("追加")] == ["新規"]
+    big = put(root, "巨大.md", "# 巨大\n\n" + "あ" * (hs_index.MAX_FILE + 10))
+    idx.update("管理組合")
+    assert any(x["path"] == big and "大きすぎます" in x["reason"] for x in idx.skipped())     # 入れなかった理由が残る
+    assert idx.search("巨大") == [] or all(r["title"] != "巨大" for r in idx.search("巨大"))
+
+
+def test_変換前の原本md_は_変換結果が隣にあるとき_重複として入れない(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "m_attachments/メモ.md", "# 原本\n\n固有語アルファ\n")
+    put(root, "m_attachments/メモ.md.md", "<!-- Handy Convert 出典\nsource: メモ.md\ncontainer: m.eml\n-->\n\n# 原本\n\n固有語アルファ\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    rs = idx.search("固有語アルファ")
+    assert len(rs) == 1 and rs[0]["rel"].endswith("メモ.md.md")
+    assert any("原本" in x["reason"] for x in idx.skipped())
+
+
+def test_元の文書を求める_隣の原本_出典_名前の規則(tmp_path):
+    d = str(tmp_path)
+    for n in ("a.pdf", "a.pdf.md", "b.docx", "b.md", "mail.msg", "mail.md", "x.md"):
+        open(os.path.join(d, n), "w").close()
+    assert hs_source.original_of(os.path.join(d, "a.pdf.md")) == (os.path.join(d, "a.pdf"), "隣の原本")
+    assert hs_source.original_of(os.path.join(d, "b.md")) == (os.path.join(d, "b.docx"), "名前の規則")
+    assert hs_source.original_of(os.path.join(d, "mail.md")) == (os.path.join(d, "mail.msg"), "名前の規則")
+    assert hs_source.original_of(os.path.join(d, "x.md"), {"path": os.path.join(d, "mail.msg")}) == (os.path.join(d, "mail.msg"), "出典（元のパス）")
+    p, how = hs_source.original_of(os.path.join(d, "x.md"), {"path": os.path.join(d, "mail.msg"), "container": "mail.msg"})
+    assert how == "出典（入れ物）"
+    assert hs_source.original_of(os.path.join(d, "none.md")) == (None, "")
