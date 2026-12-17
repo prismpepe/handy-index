@@ -115,7 +115,7 @@ async function doSearch() {
   last = r; words = r.words;
   setSummary(`${r.count} 件${r.count >= 200 ? '（上位 200 件まで）' : ''}`);
   $('items').innerHTML = r.results.map((x, i) => `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
-    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
+    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div></div>`).join('');
   $('detail').innerHTML = '';
@@ -137,7 +137,7 @@ async function select(i) {
   $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
     ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
     ${(d.notes || []).map(n => `<div class="note">変換の注意: ${esc(n)}</div>`).join('')}
-    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bMd">Markdown を開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
+    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
   const find = words[0] || '';
@@ -145,7 +145,6 @@ async function select(i) {
   $('bOrig').onclick = () => run(api.open_original, cur.doc_id);
   $('bView').onclick = () => run(api.open_viewer, cur.doc_id, cur.line, find);
   $('bEdit').onclick = () => run(api.open_editor, cur.doc_id, cur.line, find);
-  $('bMd').onclick = () => run(api.open_md, cur.doc_id);
   $('bShow').onclick = () => run(api.reveal, cur.doc_id);
   $('bCopy').onclick = () => { api.copy_text(d.path); $('msg').textContent = 'パスをコピーしました。'; };
 }
@@ -157,7 +156,7 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 async function renderColls() {
   await refreshState();
   const u = state.update;
-  $('collList').innerHTML = state.collections.map((c, i) => `<div class="coll"><b>${esc(c.name)}</b>　<span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}</span>
+  $('collList').innerHTML = state.collections.map((c, i) => `<div class="coll"><b>${esc(c.name)}</b>　<span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}${c.att_no_md ? '・添付が Markdown になっていないメール ' + c.att_no_md + ' 件（Convert の「メールの添付ファイルも Markdown にする」を入れて変換し直すと、添付の中身も検索できます）' : ''}</span>
     <div class="roots">${c.roots.map(esc).join('<br>')}</div>
     <div class="row"><button data-act="upd" data-n="${esc(c.name)}" class="primary" ${u.running ? 'disabled' : ''}>${c.docs ? '索引を更新する' : '索引を作る'}</button>
     <button data-act="del" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>対象から外す</button>

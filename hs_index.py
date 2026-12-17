@@ -188,7 +188,8 @@ class Index:
         w, a = (" WHERE coll=?", (coll,)) if coll else ("", ())
         return {"docs": self.db.execute("SELECT COUNT(*) FROM docs" + w, a).fetchone()[0],
                 "skipped": self.db.execute("SELECT COUNT(*) FROM skipped" + w, a).fetchone()[0],
-                "unsearchable": self.db.execute("SELECT COUNT(*) FROM docs WHERE unsearchable=1" + (" AND coll=?" if coll else ""), a).fetchone()[0]}
+                "unsearchable": self.db.execute("SELECT COUNT(*) FROM docs WHERE unsearchable=1" + (" AND coll=?" if coll else ""), a).fetchone()[0],
+                "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, has_attach=None,
                unsearchable_only=False, folder=None, order="relevance", limit=100):
@@ -215,7 +216,7 @@ class Index:
         results = []
         if expr:
             rows = self.db.execute(
-                "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll,"
+                "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
                 " s.heading, s.line, s.text, bm25(fts, 6.0, 1.0) AS score"
                 " FROM fts JOIN sec s ON s.id = fts.rowid JOIN docs d ON d.id = s.doc_id"
                 " WHERE fts MATCH ?" + cond + " ORDER BY score LIMIT 4000", [expr] + args).fetchall()
@@ -230,7 +231,7 @@ class Index:
         else:
             if not (where):
                 return []
-            rows = self.db.execute("SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll,"
+            rows = self.db.execute("SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
                                    " '' AS heading, 1 AS line, '' AS text, 0 AS score FROM docs d WHERE 1=1" + cond + " LIMIT 4000", args).fetchall()
             results = [dict(self._result(r, []), more=0) for r in rows]
         if order == "newest":
@@ -243,7 +244,8 @@ class Index:
     def _result(r, shown):
         return {"doc_id": r["doc_id"], "coll": r["coll"], "path": r["path"], "rel": r["rel"], "kind": r["kind"], "title": r["title"], "date": r["date"],
                 "from": r["mail_from"], "has_attach": bool(r["has_attach"]), "unsearchable": bool(r["unsearchable"]),
-                "origin": json.loads(r["origin"] or "{}"), "heading": r["heading"], "line": r["line"],
+                "origin": json.loads(r["origin"] or "{}"), "att_total": len(json.loads(r["attachments"] or "[]")),
+                "att_no_md": sum(1 for x in json.loads(r["attachments"] or "[]") if not x.get("md")), "heading": r["heading"], "line": r["line"],
                 "snippet": snippet(r["text"], shown), "score": r["score"]}
 
     def get_doc(self, doc_id):
