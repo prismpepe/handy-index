@@ -262,6 +262,53 @@ class Api:
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
         return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total}
 
+    _IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+    _IMG_MD = None
+
+    def _images_of(self, d, text, limit=12, max_bytes=3 * 1024 * 1024):
+        """詳細に出す画像（埋め込み: 区画の本文にある ![](…)、添付: メールの添付の表にある画像）。表示のためだけに、データ URI にして返す（Markdown には、何も書かない）。"""
+        import base64
+        import mimetypes
+        import re as _re
+        from urllib.parse import unquote
+        if Api._IMG_MD is None:
+            Api._IMG_MD = _re.compile(r"!\[([^\]]*)\]\((<[^>]*>|[^)\s]*)(?:\s+\"[^\"]*\")?\)")
+        base = os.path.dirname(d["path"])
+        found, seen = [], set()
+
+        def add(kind, name, target):
+            t = unquote((target or "").strip().strip("<>").replace("\\", "/"))
+            if not t or _re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", t) and not _re.match(r"^[a-zA-Z]:/", t):
+                return                                                     # http: data: など
+            p = os.path.normpath(os.path.join(base, t))
+            if p.lower() in seen or not p.lower().endswith(Api._IMG_EXT) or not os.path.isfile(p):
+                return
+            seen.add(p.lower())
+            found.append({"kind": kind, "name": name or os.path.basename(p), "path": p})
+        for m in Api._IMG_MD.finditer(text or ""):
+            add("embedded", m.group(1), m.group(2))
+        for a in (d.get("attachments") or []):
+            add("attachment", a.get("name"), a.get("orig"))
+        out = []
+        for it in found[:limit]:
+            try:
+                if os.path.getsize(it["path"]) > max_bytes:
+                    it["src"] = ""
+                else:
+                    with open(it["path"], "rb") as f:
+                        it["src"] = "data:%s;base64,%s" % (mimetypes.guess_type(it["path"])[0] or "image/png", base64.b64encode(f.read()).decode("ascii"))
+            except OSError:
+                continue
+            out.append(it)
+        return {"items": out, "more": max(0, len(found) - limit)}
+
+    def open_image(self, path):
+        """詳細の画像を、関連づけられたアプリで開く（画像のファイルだけ）。"""
+        if isinstance(path, str) and path.lower().endswith(Api._IMG_EXT) and os.path.isfile(path):
+            os.startfile(path)
+            return {"ok": True}
+        return {"error": "画像のファイルがありません。"}
+
     def get_detail(self, doc_id, line=None, words=None, regex=None, case=False):
         """選んだ結果の、区画の本文（語に印を付けた HTML）と、出典・注意・添付。"""
         d = self.idx.get_doc(int(doc_id))
@@ -275,7 +322,7 @@ class Api:
         orig, how = hs_source.original_of(d["path"], d["origin"])
         return {"title": d["title"], "path": d["path"], "kind": d["kind"], "date": d["date"], "origin": d["origin"] or {}, "notes": d["notes"] or [],
                 "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark_re(text, regex, case) if regex else _mark(text, words or []),
-                "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
+                "images": self._images_of(d, text), "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
 
     def skipped(self, coll=None):

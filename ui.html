@@ -30,6 +30,11 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 #detail { flex: 1; min-width: 0; overflow: auto; padding: 12px 18px; }
 .item { padding: 8px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); cursor: pointer; }
 .item:hover { background: var(--panel); }
+.thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 10px; }
+.thumbs figure { margin: 0; max-width: 220px; }
+.thumbs img.thumb { max-width: 220px; max-height: 160px; border: 1px solid var(--border); border-radius: 4px; cursor: zoom-in; background: #fff; }
+.thumbs figcaption { font-size: 11px; color: var(--muted, #888); word-break: break-all; }
+.thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item .t { font-weight: 600; word-break: break-all; }
@@ -159,6 +164,16 @@ function snippetHtml(s) {
   return h;
 }
 let selIdx = -1, selTok = 0;
+function imagesHtml(im) {
+  if (!im || !im.items.length) return '';
+  const part = (kind, title) => {
+    const xs = im.items.filter(x => x.kind === kind);
+    return xs.length ? `<div class="src">${title}（${xs.length} 点。クリックで開きます）</div><div class="thumbs">${xs.map(x => x.src
+      ? `<figure><img class="thumb" src="${x.src}" data-path="${esc(x.path)}" title="${esc(x.name)}"><figcaption>${esc(x.name)}</figcaption></figure>`
+      : `<figure><div class="big">大きいので省略</div><figcaption>${esc(x.name)}</figcaption></figure>`).join('')}</div>` : '';
+  };
+  return part('embedded', '本文の画像') + part('attachment', '添付の画像') + (im.more ? `<div class="src">ほか ${im.more} 点は省略しました</div>` : '');
+}
 async function select(i) {
   selIdx = i; const tok = ++selTok;
   document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
@@ -173,9 +188,11 @@ async function select(i) {
     ${(d.notes || []).map(n => `<div class="note">変換の注意: ${esc(n)}</div>`).join('')}
     <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
+    ${imagesHtml(d.images)}
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
   const find = words[0] || (last.regex ? (cur.snippet.match(new RegExp($('q').value, last.case ? '' : 'i')) || [''])[0] : '');
   const run = async (fn, ...a) => { const r = await fn(...a); $('msg').textContent = r.error || r.note || ''; };
+  document.querySelectorAll('#detail .thumb').forEach(im => im.onclick = () => api.open_image(im.dataset.path));
   $('bOrig').onclick = () => run(api.open_original, cur.doc_id);
   $('bView').onclick = () => run(api.open_viewer, cur.doc_id, cur.line, find);
   $('bEdit').onclick = () => run(api.open_editor, cur.doc_id, cur.line, find);

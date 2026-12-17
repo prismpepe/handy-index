@@ -388,3 +388,31 @@ def test_元文書と添付文書は続けて並ぶ_家族の順は親の日付_
     i = hit.index("古いメール.md")
     assert set(hit[i + 1:i + 3]) == {"古いメール_attachments/A.docx.md", "古いメール_attachments/B.pdf.md"}   # 検索（関連の強さ）でも、家族は続く
     assert next(d for d in idx.search("", limit=50) if "C.pdf" in d["rel"])["is_att"] is True
+
+
+def test_詳細に出す画像は_本文の埋め込みと添付の画像_外部やデータは出さない(tmp_path):
+    import handy_search
+    png = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000001e221bc330000000049454e44ae426082")
+    (tmp_path / "m_images").mkdir()
+    (tmp_path / "m_attachments").mkdir()
+    (tmp_path / "m_images" / "図 1.png").write_bytes(png)
+    (tmp_path / "m_attachments" / "写真.jpg").write_bytes(png)
+    (tmp_path / "m_attachments" / "資料.pdf").write_bytes(b"x")
+    d = {"path": str(tmp_path / "m.md"), "attachments": [{"name": "写真.jpg", "orig": "m_attachments/%E5%86%99%E7%9C%9F.jpg"}, {"name": "資料.pdf", "orig": "m_attachments/資料.pdf"}]}
+    text = "本文\n\n![図](<m_images/図 1.png>)\n\n![外部](https://example.com/a.png)\n\n![データ](data:image/png;base64,AAAA)\n\n![無い](m_images/無い.png)\n"
+    r = handy_search.Api()._images_of(d, text)
+    kinds = [(x["kind"], x["name"]) for x in r["items"]]
+    assert kinds == [("embedded", "図"), ("attachment", "写真.jpg")]               # 外部・データ URI・無いファイル・PDF は出さない
+    assert all(x["src"].startswith("data:image/") for x in r["items"]) and r["more"] == 0
+    assert handy_search.Api().open_image(str(tmp_path / "m_attachments" / "資料.pdf")) == {"error": "画像のファイルがありません。"}
+
+
+def test_メールの添付の表は_名前に括弧が入っていても読める(tmp_path):
+    import hs_doc
+    text = ("# 件名\n\n- **差出人**: a (a@example.com)\n- **日時**: 2026-08-06 16:27:21+09:00\n- **添付ファイル（2 件）**:\n\n"
+            "| 添付ファイル | サイズ | Markdown | 状態 |\n| --- | --- | --- | --- |\n"
+            "| [IMG_4057.jpeg](<件名 (1)_attachments/IMG_4057.jpeg>) | 1.1 MB |  | 変換の対象外 |\n"
+            "| [資料.pdf](<件名 (1)_attachments/資料.pdf>) | 20 KB | [資料.pdf.md](<件名 (1)_attachments/資料.pdf.md>) | 変換済み |\n\n---\n\n本文\n")
+    m = hs_doc.parse_mail(text.split("\n"))
+    assert [a["name"] for a in m["attachments"]] == ["IMG_4057.jpeg", "資料.pdf"]
+    assert m["attachments"][0]["orig"] == "<件名 (1)_attachments/IMG_4057.jpeg>" and m["attachments"][1]["md"].endswith("資料.pdf.md>")

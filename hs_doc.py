@@ -14,7 +14,7 @@ _FENCE = re.compile(r"^\s*(```|~~~)")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _MAIL_LINE = re.compile(r"^- \*\*(差出人|宛先|Cc|Bcc|日時)\*\*:\s*(.*)$")
 _ATT_COUNT = re.compile(r"^- \*\*添付ファイル（(\d+) 件）\*\*:")
-_LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+_LINK = re.compile(r"\[([^\]]*)\]\((<[^>]*>|[^)]*)\)")        # <…> の中に ) があっても読める（名前に「(1)」が入るとき）
 _EXT_KIND = {"pdf": "PDF", "docx": "Word", "doc": "Word", "xlsx": "Excel", "xls": "Excel", "pptx": "PowerPoint", "ppt": "PowerPoint",
              "html": "HTML", "htm": "HTML", "txt": "テキスト", "csv": "表", "zip": "zip"}
 CHUNK = 2500                      # 区画の目安の大きさ（文字）。超えたら、段落の切れ目で分ける
