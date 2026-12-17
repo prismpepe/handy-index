@@ -57,13 +57,14 @@ def run():
     # 開く（実際には起動しない: 引数の組み立てだけ確かめる）
     launched = []
     import subprocess
-    orig = subprocess.Popen
+    orig, orig_sf = subprocess.Popen, os.startfile
     subprocess.Popen = lambda *a, **k: launched.append(a[0]) or None
+    os.startfile = lambda p, *a: launched.append(['startfile', p])        # 利用者の画面でアプリを起動しない
     try:
         r = api.open_viewer(api.idx.search('駐車場')[0]['doc_id'], 17, '駐車場')
     finally:
-        subprocess.Popen = orig
-    check('Viewer の起動引数に --line と --find が付く（見つからなければ関連づけ）', (r.get('via') == '関連づけ') or ('--line' in launched[0] and '--find' in launched[0]), True)
+        subprocess.Popen, os.startfile = orig, orig_sf
+    check('Viewer の起動引数に --line と --find が付く（見つからなければ関連づけ）', (r.get('via') == '関連づけ' and launched[0][0] == 'startfile') or ('--line' in launched[0] and '--find' in launched[0]), True)
     print('RESULT', sum(results), '/', len(results), flush=True)
     os._exit(0)
 
