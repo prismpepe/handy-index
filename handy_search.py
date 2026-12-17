@@ -1,10 +1,10 @@
-"""Handy Search（Windows）: Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索する。
+"""Handy Index（Windows）: Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索する。
 
 使い方:
-    HandySearch.exe
+    HandyIndex.exe
 
 画面は Edge の WebView2。索引と検索の中核は hs_index.py（画面に依存しない）。共通部品は handy_core。
-通信しない。索引は %APPDATA%\\HandySearch\\ に置く。対象のフォルダーには、何も書かない。
+通信しない。索引は %APPDATA%\\HandyIndex\\ に置く。対象のフォルダーには、何も書かない。
 索引の更新は別スレッドで動かし、進み具合は画面が poll_update() で取りに来る（ワーカーから画面の部品を触らない）。
 """
 import html
@@ -24,14 +24,28 @@ import hs_source
 import hs_text
 import winplace
 
-APP_NAME = "Handy Search"
+APP_NAME = "Handy Index"
 APP_VERSION = "0.1.0"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
-APP_DIR = "HandySearch"
-REPO_URL = "https://github.com/prismpepe/handy-search"
+APP_DIR = "HandyIndex"
+REPO_URL = "https://github.com/prismpepe/handy-index"
+
+
+def _migrate_old_dir():
+    """名前を Handy Search から Handy Index に変えたので、これまでの設定・索引のフォルダーを、新しい名前へ移す（新しい側が無いときだけ）。"""
+    base = os.environ.get("APPDATA") or ""
+    old, new = os.path.join(base, "HandySearch"), os.path.join(base, APP_DIR)
+    try:
+        if base and os.path.isdir(old) and not os.path.exists(new):
+            os.rename(old, new)
+    except OSError:
+        pass                                  # 古い版が動いていて移せないときは、新しい名前で作り直す
+
+
+_migrate_old_dir()
 
 settings = runtime.Settings(APP_DIR)
-applog.configure(os.path.join(os.path.dirname(settings.path()), "HandySearch.log"), True)
+applog.configure(os.path.join(os.path.dirname(settings.path()), "HandyIndex.log"), True)
 
 
 def resource_path(name):

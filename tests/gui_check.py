@@ -1,4 +1,4 @@
-"""Handy Search の画面を、実際のウィンドウで確かめる（OS のダイアログは出さない。設定は一時フォルダー）。
+"""Handy Index の画面を、実際のウィンドウで確かめる（OS のダイアログは出さない。設定は一時フォルダー）。
 
     ..\\HandyConvert\\.venv\\Scripts\\python tests\\gui_check.py
 """
