@@ -342,3 +342,21 @@ def test_ほかのアプリは_専用フォルダーの並びからも見つか�
     exe.parent.mkdir()
     exe.write_bytes(b"x")
     assert api.set_app_path("convert_path", str(exe)) == {"ok": True} and saved == {"convert_path": str(exe)}
+
+
+def test_すべて表示は_続きを足して見られる_添付が新しくても元文書が出る(tmp_path):
+    root = str(tmp_path / "d")
+    for i in range(5):
+        put(root, "メール%d.md" % i, "# メール%d\n\n- **日時**: 2011-03-%02d 10:00:00+09:00\n\n本文\n" % (i, i + 1))
+        put(root, "メール%d_attachments/資料.docx.md" % i, "# 資料%d\n\n添付の本文\n" % i)
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    first = idx.search("", scope=None, limit=4)
+    assert idx.last_total == 10 and len(first) == 4
+    rest = idx.search("", scope=None, limit=4, offset=4)
+    third = idx.search("", scope=None, limit=4, offset=8)
+    allr = first + rest + third
+    assert len(allr) == 10 and len({d["doc_id"] for d in allr}) == 10          # 続きを足せば、全部が、重ならずに出る
+    assert sum(1 for d in allr if "_attachments" not in d["rel"]) == 5         # 元文書も、全部出る
+    assert idx.search("", scope="main", limit=100)[0]["rel"].endswith(".md")

@@ -253,7 +253,7 @@ class Api:
                 str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
                 date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
                 scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
-                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")))
+                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=max(0, int(p.get("offset") or 0)))
         except hs_query.QueryError as e:
             return {"error": str(e)}
         except Exception as e:

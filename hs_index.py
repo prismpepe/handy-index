@@ -199,7 +199,7 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False):
+               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
@@ -278,7 +278,7 @@ class Index:
             results.sort(key=lambda d: d["date"] or "", reverse=True)
         elif order == "oldest":
             results.sort(key=lambda d: d["date"] or "")
-        return results[:limit]
+        return results[offset:offset + limit]
 
     @staticmethod
     def _result(r, shown):

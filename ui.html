@@ -111,18 +111,42 @@ async function refreshState() {
   $('fKind').innerHTML = '<option value="">すべて</option>' + ks.map(k => `<option>${esc(k)}</option>`).join('');
   $('fKind').value = k0;
 }
-async function doSearch() {
+const PAGE = 200;
+function itemHtml(x, i) {
+  return `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
+    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
+    <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
+    <div class="s">${snippetHtml(x.snippet)}</div></div>`;
+}
+function showMore() {                                       // 一覧の終わりに、続きを出すボタンを置く
+  const old = $('moreBox'); if (old) old.remove();
+  if (last.total > last.results.length) {
+    const d = document.createElement('div'); d.id = 'moreBox'; d.style.cssText = 'padding:10px;text-align:center';
+    d.innerHTML = `<button id="btnMore">さらに ${Math.min(PAGE, last.total - last.results.length)} 件を表示（残り ${last.total - last.results.length} 件）</button>`;
+    $('items').appendChild(d);
+    $('btnMore').onclick = () => doSearch(true);
+  }
+}
+async function doSearch(more) {
   const p = params();
   if (!p.coll) { setSummary('先に、右上の「検索の対象・索引...」で、検索の対象を作ってください。', true); return; }
+  if (more === true && last && last.results) p.offset = last.results.length;
   const r = await api.search(p);
   $('welcome').hidden = true;
   if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
+  if (more === true && last && last.results) {              // 続きを、いまの一覧の後ろに足す（選んでいる文書は、そのまま）
+    const base = last.results.length;
+    last.results = last.results.concat(r.results); last.total = r.total; last.count = last.results.length;
+    const box = $('moreBox'); if (box) box.remove();
+    $('items').insertAdjacentHTML('beforeend', r.results.map((x, k) => itemHtml(x, base + k)).join(''));
+    setSummary(last.total > last.count ? `${last.total} 件のうち、${last.count} 件を表示しています` : `${last.count} 件`);
+    showMore();
+    return;
+  }
   last = r; last.regex = p.regex; last.case = p.case; words = r.words;
   setSummary(r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`);
-  $('items').innerHTML = r.results.map((x, i) => `<div class="item" data-i="${i}"><div class="t">${esc(x.title)}</div>
-    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
-    <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
-    <div class="s">${snippetHtml(x.snippet)}</div></div>`).join('');
+  $('items').innerHTML = r.results.map((x, i) => itemHtml(x, i)).join('');
+  showMore();
   $('detail').innerHTML = '';
   if (r.results.length) select(0);
 }
