@@ -13,8 +13,17 @@ import unicodedata
 _CJK = re.compile(r"[ぁ-ゖゝ-ゟァ-ヺー-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿々〻]")
 
 
+_GAP = re.compile(r"(?<=[%s])[ \t\u3000\r\n]+(?=[%s])" % (_CJK.pattern[1:-1], _CJK.pattern[1:-1]))
+
+
 def normalize(text):
     return unicodedata.normalize("NFKC", text or "").lower()
+
+
+def join_gaps(s):
+    """日本語の文字と文字のあいだの空白・改行を取る（PDF の折り返しや、見出しの空白で、語が割れるため。
+    「くらしスクエア ダウンローダー」を「スクエアダウンローダ」で探せるようにする）。"""
+    return _GAP.sub("", s)
 
 
 def _is_cjk(ch):
@@ -23,7 +32,7 @@ def _is_cjk(ch):
 
 def tokens(text, normalized=False):
     """正規化して、語（英数字の並び・日本語の 2 文字）の一覧にする。"""
-    s = text if normalized else normalize(text)
+    s = join_gaps(text if normalized else normalize(text))
     out = []
     i, n = 0, len(s)
     while i < n:
@@ -52,3 +61,13 @@ def tokens(text, normalized=False):
 def index_text(text):
     """索引に入れる文字列（語を空白で区切ったもの）。"""
     return " ".join(tokens(text))
+
+
+def loose_re(word):
+    """語を、日本語の文字のあいだの空白・折り返しを許して探す正規表現にする（正規化したあとの文字列に当てる）。"""
+    out = []
+    for i, ch in enumerate(word):
+        if i and _is_cjk(ch) and _is_cjk(word[i - 1]):
+            out.append(r"[ \t\u3000\r\n]*")
+        out.append(re.escape(ch))
+    return re.compile("".join(out))

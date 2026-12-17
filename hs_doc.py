@@ -15,6 +15,8 @@ _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _MAIL_LINE = re.compile(r"^- \*\*(差出人|宛先|Cc|Bcc|日時)\*\*:\s*(.*)$")
 _ATT_COUNT = re.compile(r"^- \*\*添付ファイル（(\d+) 件）\*\*:")
 _LINK = re.compile(r"\[([^\]]*)\]\(([^)]*)\)")
+_EXT_KIND = {"pdf": "PDF", "docx": "Word", "doc": "Word", "xlsx": "Excel", "xls": "Excel", "pptx": "PowerPoint", "ppt": "PowerPoint",
+             "html": "HTML", "htm": "HTML", "txt": "テキスト", "csv": "表", "zip": "zip"}
 CHUNK = 2500                      # 区画の目安の大きさ（文字）。超えたら、段落の切れ目で分ける
 # 注意のうち、「検索できない（文字が取れていない）」ことを表すもの
 _UNSEARCHABLE = ("文字のないページ", "文字が無く", "OCR が必要", "文字の層がありません", "画像だけ")
@@ -83,6 +85,9 @@ def detect_kind(text, origin, mail, path):
         return origin["type"]
     if mail is not None:
         return "メール"
+    m = re.search(r"\.([a-z0-9]+)\.md$", os.path.basename(path).lower())          # 出典のない古い変換: 名前の規則（X.pdf.md）から
+    if m and m.group(1) in _EXT_KIND:
+        return _EXT_KIND[m.group(1)]
     if "## 内容" in text and "| 場所 | 種類 | 変換結果 | 状態 |" in text:
         return "zip"
     return "Markdown"

@@ -237,10 +237,9 @@ def _mark(text, words):
         nw = hs_text.normalize(w)
         if not nw:
             continue
-        k = flat.find(nw)
-        while k >= 0:
-            spans.append((idx[k], idx[k + len(nw) - 1] + 1))
-            k = flat.find(nw, k + len(nw))
+        for m in hs_text.loose_re(nw).finditer(flat):
+            if m.end() > m.start():
+                spans.append((idx[m.start()], idx[m.end() - 1] + 1))
     spans.sort()
     out, pos = [], 0
     for a, b in spans:

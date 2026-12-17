@@ -271,9 +271,9 @@ def snippet(text, words, width=60):
     flat = "".join(norm)
     best = None
     for w in words:
-        k = flat.find(hs_text.normalize(w))
-        if k >= 0 and (best is None or k < best[0]):
-            best = (k, len(hs_text.normalize(w)))
+        m = hs_text.loose_re(hs_text.normalize(w)).search(flat)
+        if m and (best is None or m.start() < best[0]):
+            best = (m.start(), m.end() - m.start())
     if best is None:
         s = " ".join(text.split())
         return s[:width * 2]
