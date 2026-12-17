@@ -46,6 +46,22 @@ def run():
     check('検索結果が出る（メールと PDF の 2 件）', js("document.querySelectorAll('.item').length"), 2)
     check('語に印が付く', js("document.querySelectorAll('.item .s mark').length > 0"), True)
     check('詳細に、本文と印が出る', js("document.querySelectorAll('#excerpt mark').length > 0"), True)
+    # ↑↓ キーで、前後の文書を選ぶ（一覧をスクロールしない）
+    js("document.getElementById('items').dispatchEvent(new Event('x')); document.body.focus()")
+    key = "document.dispatchEvent(new KeyboardEvent('keydown', {key:'%s', bubbles:true, cancelable:true}))"
+    sel = "[...document.querySelectorAll('.item')].findIndex(e => e.classList.contains('sel'))"
+    check('最初の文書が選ばれている', js(sel), 0)
+    js(key % 'ArrowDown'); time.sleep(0.8)
+    check('↓ キーで、次の文書が選ばれる', js(sel), 1)
+    js(key % 'ArrowDown'); time.sleep(0.3)
+    check('末尾で ↓ を押しても、動かない', js(sel), 1)
+    js(key % 'ArrowUp'); time.sleep(0.8)
+    check('↑ キーで、前の文書に戻る', js(sel), 0)
+    check('キーの既定の動作（スクロール）は止める', js("(() => { const ev = new KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true, cancelable:true}); document.dispatchEvent(ev); return ev.defaultPrevented; })()"), True)
+    time.sleep(0.8)
+    js("document.getElementById('fKind').focus()")
+    js("(() => { const ev = new KeyboardEvent('keydown', {key:'ArrowUp', bubbles:true, cancelable:true}); document.getElementById('fKind').dispatchEvent(ev); })()"); time.sleep(0.5)
+    check('種類の選択欄の中では、↑↓ は奪わない（選択が動かない）', js(sel), 1)
     js("[...document.querySelectorAll('.item')].find(e => e.textContent.includes('メール')).click()"); time.sleep(0.8)
     check('注意が出る（検索できない書類）', js("document.querySelector('#detail').textContent.includes('一部の文字を取れていません')"), True)
     js("document.getElementById('q').value='管'; document.getElementById('btnGo').click()"); time.sleep(0.8)

@@ -129,10 +129,13 @@ function snippetHtml(s) {
   for (const w of words) { const e = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); h = h.replace(new RegExp(e, 'gi'), m => '<mark>' + m + '</mark>'); }
   return h;
 }
+let selIdx = -1, selTok = 0;
 async function select(i) {
-  document.querySelectorAll('.item').forEach(e => e.classList.toggle('sel', +e.dataset.i === i));
+  selIdx = i; const tok = ++selTok;
+  document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
   cur = last.results[i];
   const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '');
+  if (tok !== selTok) return;                      // キーを押し続けて先へ進んだときは、古い結果で画面を戻さない
   if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
   const o = d.origin || {};
   const srcLine = [o.container ? '入れ物: ' + o.container : '', o.source ? '元: ' + o.source : '', o.path || ''].filter(Boolean).join('　');
@@ -151,6 +154,23 @@ async function select(i) {
   $('bCopy').onclick = () => { api.copy_text(d.path); $('msg').textContent = 'パスをコピーしました。'; };
 }
 $('items').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
+// ↑↓ キー: 一覧のスクロールではなく、前後の文書を選ぶ（Home / End は先頭・末尾）
+document.addEventListener('keydown', e => {
+  if (!last || !last.results.length || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const t = e.target.tagName;
+  if (t === 'SELECT' || t === 'TEXTAREA' || (t === 'INPUT' && e.target.type !== 'text' && e.target.type !== 'search')) return;
+  if (t === 'INPUT' && (e.key === 'Home' || e.key === 'End')) return;               // 検索欄の中では、文字のカーソル移動に使う
+  const n = last.results.length;
+  let i = selIdx;
+  if (e.key === 'ArrowDown') i = Math.min(n - 1, i + 1);
+  else if (e.key === 'ArrowUp') i = Math.max(0, i - 1);
+  else if (e.key === 'Home') i = 0;
+  else if (e.key === 'End') i = n - 1;
+  else return;
+  e.preventDefault();
+  if (i !== selIdx) select(i);
+});
 $('btnGo').onclick = doSearch;
 $('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
