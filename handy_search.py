@@ -19,6 +19,7 @@ from handy_core import dialogs, runtime
 import applog
 import hs_index
 import hs_query
+import hs_refresh
 import hs_source
 import hs_text
 import winplace
@@ -42,6 +43,11 @@ def db_path():
     return os.path.join(os.path.dirname(settings.path()), "index.db")
 
 
+def _parents():
+    here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
+    return [os.path.dirname(here), os.path.dirname(os.path.dirname(here))]
+
+
 def _exe_candidates(name):
     here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else __file__))
     return [os.path.join(here, name), os.path.join(os.path.dirname(here), name)]
@@ -52,7 +58,7 @@ class Api:
         self._window = None
         self._index = index
         self._lock = threading.Lock()
-        self._upd = {"running": False, "coll": "", "done": 0, "total": 0, "path": "", "stats": None, "error": "", "cancel": False}
+        self._upd = {"running": False, "coll": "", "done": 0, "total": 0, "path": "", "stats": None, "error": "", "cancel": False, "phase": ""}
 
     # ---- 索引（画面から呼ぶたびに、同じ接続を使う。SQLite は、スレッドをまたいで使う） ----
     @property
@@ -106,7 +112,7 @@ class Api:
                 return {"error": "索引を更新中です。"}
             if str(name) not in self.idx.collections():
                 return {"error": "コレクションがありません。"}
-            self._upd.update(running=True, coll=str(name), done=0, total=0, path="", stats=None, error="", cancel=False)
+            self._upd.update(running=True, coll=str(name), done=0, total=0, path="", stats=None, error="", cancel=False, phase="")
         threading.Thread(target=self._update_worker, args=(str(name),), daemon=True).start()
         return {"ok": True}
 
@@ -149,6 +155,64 @@ class Api:
         except Exception as e:
             applog.log("自動更新に失敗: %s: %s" % (type(e).__name__, e))
             self._upd["error"] = "索引を更新できませんでした（%s）" % e
+        finally:
+            self._upd["running"] = False
+
+    # ---- 差し替えの反映（Handy Convert を呼び出す）----
+    def find_changes(self, name):
+        roots = self.idx.collections().get(str(name))
+        if roots is None:
+            return {"error": "対象がありません。"}
+        ch = hs_refresh.find_changes(roots)
+        return {"changes": ch, "pairs": sum(len(c["pairs"]) for c in ch), "undecided": sum(len(c["undecided"]) for c in ch)}
+
+    def _convert_exe(self):
+        pref = self._prefs().get("convert_path")
+        cands = ([pref] if pref else []) + _exe_candidates("HandyConvert.exe") + [os.path.join(d, "HandyConvert", "dist", "HandyConvert.exe") for d in _parents()]
+        return next((c for c in cands if c and os.path.isfile(c)), "")
+
+    def apply_changes(self, name):
+        with self._lock:
+            if self._upd["running"]:
+                return {"error": "索引を更新中です。"}
+            exe = self._convert_exe()
+            if not exe:
+                return {"error": "Handy Convert（HandyConvert.exe）が見つかりません。Search と同じフォルダーに置くか、設定で場所を指定してください。"}
+            self._upd.update(running=True, coll=str(name), done=0, total=0, path="", stats=None, error="", cancel=False, phase="反映")
+        threading.Thread(target=self._apply_worker, args=(str(name), exe), daemon=True).start()
+        return {"ok": True}
+
+    def _apply_worker(self, name, exe):
+        import tempfile
+        try:
+            ch = hs_refresh.find_changes(self.idx.collections().get(name, []))
+            self._upd["total"] = len(ch)
+            applied = failed = undecided = 0
+            for k, c in enumerate(ch, 1):
+                if self._upd["cancel"]:
+                    break
+                self._upd.update(done=k - 1, path=c["folder"])
+                rep = os.path.join(tempfile.mkdtemp(prefix="hs_rep_"), "r.json")
+                subprocess.run([exe, "--refresh", c["folder"], "--report", rep], timeout=1800, creationflags=0x08000000)
+                try:
+                    with open(rep, encoding="utf-8") as f:
+                        r = json.load(f)["folders"][0]
+                    applied += len(r.get("applied", []))
+                    undecided += len(r.get("undecided", []))
+                    failed += 1 if r.get("error") else 0
+                except (OSError, ValueError, KeyError, IndexError):
+                    failed += 1
+            self._upd["done"] = len(ch)
+            self._upd.update(phase="索引", path="")
+            idx = hs_index.Index(db_path())
+            stats = idx.update(name)
+            idx.close()
+            stats.update(refreshed=applied, refresh_failed=failed, refresh_undecided=undecided)
+            self._upd["stats"] = stats
+            applog.log("差し替えを反映: %s %s" % (name, stats))
+        except Exception as e:
+            applog.log("差し替えの反映に失敗: %s: %s" % (type(e).__name__, e))
+            self._upd["error"] = "差し替えを反映できませんでした（%s: %s）" % (type(e).__name__, e)
         finally:
             self._upd["running"] = False
 

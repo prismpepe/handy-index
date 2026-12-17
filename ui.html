@@ -88,7 +88,7 @@ progress { flex: 1; }
   <div style="text-align:right"><button id="aClose">閉じる</button></div></dialog>
 <script>
 const $ = id => document.getElementById(id);
-let api = null, state = null, last = null, cur = null, kindsSet = false, words = [];
+let pendingNote = '', api = null, state = null, last = null, cur = null, kindsSet = false, words = [];
 const KIND_ORDER = ["メール", "zip", "PDF", "Word", "Excel", "PowerPoint", "HTML", "テキスト", "Markdown"];
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
@@ -162,8 +162,11 @@ async function renderColls() {
     <div class="roots">${c.roots.map(esc).join('<br>')}</div>
     <div class="row"><button data-act="upd" data-n="${esc(c.name)}" class="primary" ${u.running ? 'disabled' : ''}>${c.docs ? '索引を更新する' : '索引を作る'}</button>
     <button data-act="del" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>対象から外す</button>
-    ${u.running && u.coll === c.name ? `<progress max="${u.total || 1}" value="${u.done}"></progress><span class="roots">${u.done} / ${u.total}</span><button data-act="cancel">中止</button>` : ''}</div>
+    ${u.running && u.coll === c.name ? `<progress max="${u.total || 1}" value="${u.done}"></progress><span class="roots">${u.phase ? esc(u.phase) + ' ' : ''}${u.done} / ${u.total}</span><button data-act="cancel">中止</button>` : ''}</div>
     ${u.coll === c.name && !u.running && u.stats ? `<div class="roots">結果: 追加 ${u.stats.added}・更新 ${u.stats.updated}・変わらず ${u.stats.unchanged}・削除 ${u.stats.removed}${u.stats.cancelled ? '（中止しました）' : ''}</div>` : ''}
+    <div class="row"><button data-act="chk" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>差し替えを調べる</button>${u.running && u.phase ? '<span class="roots">' + esc(u.phase) + 'の途中です</span>' : ''}</div>
+    <div class="roots" id="chg_${i}"></div>
+    ${u.coll === c.name && !u.running && u.stats && u.stats.refreshed !== undefined ? `<div class="roots">差し替えの反映: ${u.stats.refreshed} 件${u.stats.refresh_undecided ? '・決められないもの ' + u.stats.refresh_undecided + ' 件' : ''}${u.stats.refresh_failed ? '・失敗 ' + u.stats.refresh_failed + ' 件' : ''}</div>` : ''}
     ${u.coll === c.name && u.error ? `<div class="note">${esc(u.error)}</div>` : ''}</div>`).join('') || '<div class="roots">まだ対象がありません。</div>';
 }
 let poll = null;
@@ -172,6 +175,16 @@ $('collList').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.act === 'upd') { const r = await api.update_index(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
   if (b.dataset.act === 'cancel') await api.cancel_update();
+  if (b.dataset.act === 'chk') {
+    const box = b.closest('.coll').querySelector('[id^=chg_]'); box.textContent = '調べています...';
+    const r = await api.find_changes(b.dataset.n);
+    if (r.error) { box.textContent = r.error; return; }
+    if (!r.changes.length) { box.textContent = '差し替えはありません。'; return; }
+    box.innerHTML = `差し替え ${r.pairs} 件${r.undecided ? '・決められないもの ' + r.undecided + ' 件' : ''}<br>` +
+      r.changes.map(c => esc(c.folder.split('\\').slice(-2).join('/')) + '：' + c.pairs.map(p => esc(p[1])).join('、') + (c.undecided.length ? '<br>　（決められない）' + c.undecided.map(esc).join('<br>　') : '')).join('<br>') +
+      (r.pairs ? `<div class="row"><button class="primary" data-act="apply" data-n="${esc(b.dataset.n)}">反映する（Handy Convert で Markdown にして、索引を作り直します）</button></div>` : '');
+  }
+  if (b.dataset.act === 'apply') { const r = await api.apply_changes(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
   if (b.dataset.act === 'del' && confirm('「' + b.dataset.n + '」を、検索の対象から外します（索引だけを消します。ファイルは消えません）。')) { await api.remove_collection(b.dataset.n); await renderColls(); }
 });
 $('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal(); if (state.update.running) watch(); };
@@ -180,7 +193,7 @@ $('cAdd').onclick = async () => { const r = await api.add_collection($('cName').
 $('cClose').onclick = async () => { $('dlgColl').close(); await refreshState(); };
 $('btnAbout').onclick = () => $('dlgAbout').showModal();
 $('aClose').onclick = () => $('dlgAbout').close();
-(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || '索引を更新しました。', !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
+(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { for (const c of state.collections) { const q = await api.find_changes(c.name); if (q.pairs || q.undecided) { pendingNote = ('差し替えされた添付が ' + q.pairs + ' 件あります（「検索の対象・索引...」から反映できます）' + (q.undecided ? '。決められないもの ' + q.undecided + ' 件' : '')); setSummary(pendingNote, false); break; } } const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || ('索引を更新しました。' + (pendingNote ? '　' + pendingNote : '')), !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
 </script>
 </body>
 </html>
