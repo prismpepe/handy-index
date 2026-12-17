@@ -232,11 +232,13 @@ class Index:
             # 正規表現は、索引では引けないので、絞り込みに合う区画の本文を、そのまま（正規化せずに）読んで当てる
             rows = self.db.execute(
                 "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
-                " s.heading, s.line, s.text, 0 AS score FROM sec s JOIN docs d ON d.id = s.doc_id WHERE 1=1" + cond + " ORDER BY d.id, s.ord", args)
+                " s.heading, s.line, s.text, s.ord AS ord, 0 AS score FROM sec s JOIN docs d ON d.id = s.doc_id WHERE 1=1" + cond + " ORDER BY d.id, s.ord", args)
             seen = {}
             for r in rows:
                 m = rx.search(r["text"] or "")
-                if not m or m.end() == m.start() and False:
+                if not m and r["ord"] == 0 and r["doc_id"] not in seen:
+                    m = rx.search(os.path.basename(r["path"])) or rx.search(r["title"] or "")      # ファイル名・題でも探す（Editor / Viewer の一覧の検索と同じ）
+                if not m:
                     continue
                 if r["doc_id"] in seen:
                     seen[r["doc_id"]]["more"] += 1

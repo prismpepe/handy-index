@@ -275,3 +275,14 @@ def test_差し替えの検出_管理ファイル無しで_表と更新日時か
     (att / "別.pdf").write_bytes(b"y")
     r = hs_refresh.analyze(str(md))
     assert r["pairs"] == [] and len(r["undecided"]) == 3 - 1 + 0 or r["pairs"] == [] and r["undecided"]
+
+
+def test_正規表現でも_ファイル名で見つかる(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "くらしスクエアダウンローダー.pdf.md", "# 取扱説明\n\n本文には、その語がありません。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    assert len(idx.search("くらしスクエアダウンローダ", regex=True)) == 1
+    assert len(idx.search(r"くらし\s*スクエア.*\.pdf", regex=True)) == 1
+    assert idx.search("くらしスクエアダウンローダ", regex=False)[0]["title"] == "取扱説明"
