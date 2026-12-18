@@ -36,6 +36,9 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .thumbs figcaption { font-size: 11px; color: var(--muted, #888); word-break: break-all; }
 .thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+details.notes { margin: 6px 0; }
+details.notes summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+details.notes[open] { max-height: 30vh; overflow: auto; }
 .item .fold { margin-top: 3px; }
 .item .fold a { display: inline-block; color: var(--accent); font-weight: 600; text-decoration: none; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .item .foldlist { margin: 2px 0 0 14px; }
@@ -199,7 +202,7 @@ async function select(i, k, g) {
   const srcLine = [o.container ? '入れ物: ' + o.container : '', o.source ? '元: ' + o.source : '', o.path || ''].filter(Boolean).join('　');
   $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
     ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
-    ${(d.notes || []).map(n => `<div class="note">変換の注意: ${esc(n)}</div>`).join('')}
+    ${(d.notes || []).length ? `<details class="notes"><summary>変換の注意 ${d.notes.length} 件（クリックで開く）</summary>${d.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</details>` : ''}
     <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     ${imagesHtml(d.images)}

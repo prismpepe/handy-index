@@ -65,6 +65,7 @@ def run():
     js("(() => { const ev = new KeyboardEvent('keydown', {key:'ArrowUp', bubbles:true, cancelable:true}); document.getElementById('fKind').dispatchEvent(ev); })()"); time.sleep(0.5)
     check('種類の選択欄の中では、↑↓ は奪わない（選択が動かない）', js(sel), 1)
     js("[...document.querySelectorAll('.item')].find(e => e.textContent.includes('メール')).click()"); time.sleep(0.8)
+    check('変換の注意は、件数つきで、たたんで出る', js("(() => { const d = document.querySelector('#detail details.notes'); return !!d && !d.open && /変換の注意 \\d+ 件/.test(d.querySelector('summary').textContent); })()"), True)
     check('注意が出る（検索できない書類）', js("document.querySelector('#detail').textContent.includes('一部の文字を取れていません')"), True)
     js("document.getElementById('q').value='管'; document.getElementById('btnGo').click()"); time.sleep(0.8)
     check('日本語 1 文字は、案内が出る', js("document.getElementById('summary').textContent.includes('2 文字以上')"), True)
