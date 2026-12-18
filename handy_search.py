@@ -416,14 +416,14 @@ class Api:
         self.th.delete_theme(int(theme_id))
         return {}
 
-    def theme_export(self, coll, scope, fmt, size, mask, clip="800", split=True):
+    def theme_export(self, coll, scope, fmt, size, mask, clip="800", split=True, order="date"):
         """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この用途の設定として覚える。"""
         scope = scope if isinstance(scope, dict) else {}
         mask = mask if isinstance(mask, dict) else {}
         words = [(w[0], w[1]) for w in (mask.get("words") or []) if isinstance(w, (list, tuple)) and len(w) == 2]
         self.th.set_mask(coll, bool(mask.get("on")), words)
         try:
-            return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "16000"), self.th.get_mask(coll), str(clip or "800"), bool(split))
+            return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "16000"), self.th.get_mask(coll), str(clip or "800"), bool(split), order if order in ("date", "name", "added") else "date")
         except Exception as e:
             applog.log("書き出しに失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "書き出せませんでした（%s: %s）" % (type(e).__name__, e)}

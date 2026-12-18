@@ -143,7 +143,7 @@ progress { flex: 1; }
       <span id="thOps" hidden><button id="thRen">名前・カテゴリー</button><button id="thDel">テーマを消す</button></span></div>
     <div class="thbar" id="thClipBar" hidden>
       <input type="text" id="thClipFilter" placeholder="この中を絞り込む" size="16">
-      <select id="thSort"><option value="date">日付順</option><option value="added">追加した順</option></select>
+      <select id="thSort"><option value="date">日付順</option><option value="name">文書名（ファイル名）順</option><option value="added">追加した順</option></select>
       <button id="thAll">すべて選ぶ</button><button id="thNone">選びを外す</button>
       <button id="thRm">選んだものを取り除く</button>
       <select id="thTo" title="移す先・コピー先のテーマ"></select><button id="thMove">移す</button><button id="thCopy">コピー</button>
@@ -158,6 +158,7 @@ progress { flex: 1; }
     <div class="row" style="margin:6px 0"><label>形式 <select id="exFmt"><option value="ai">AI 用（短く、出典つき）</option><option value="draft">原稿用（引用と出典リンク）</option></select></label></div>
     <div class="row" style="margin:6px 0"><label id="exClipBox" title="1 か所ごとの詳しさ。本文の先頭ではなく、検索した語のある文を抜き出します。「一覧」は、1 行ずつ（日付・差出人・件名・要点 1 文・出典）です">詳しさ <select id="exClip"><option value="list">一覧（1 行ずつ。全件が入る）</option><option value="300">要点（300 文字）</option><option value="800" selected>ふつう（800 文字）</option><option value="1500">詳しく（1,500 文字）</option><option value="none">全文</option></select></label></div>
     <div class="row" style="margin:6px 0"><label id="exSizeBox">1 つの文書の上限 <select id="exSize"><option value="4000">4,000 文字</option><option value="8000">8,000</option><option value="16000" selected>16,000</option><option value="32000">32,000</option><option value="64000">64,000</option><option value="none">なし</option></select></label></div>
+    <div class="row" style="margin:6px 0"><label title="1 つのテーマの中の並びです。ファイルの更新日時が、文書を出した順とは限らないときは、「文書名（ファイル名）順」にします（数字は、数の大きさで比べます）">並び <select id="exOrder"><option value="date">日付順</option><option value="name">文書名（ファイル名）順</option><option value="added">追加した順</option></select></label></div>
     <div class="row" style="margin:6px 0"><label id="exSplitBox" title="上限に入りきらないとき、捨てずに、「パート 1 / 3」のように分けて出します"><input type="checkbox" id="exSplit" checked> 入りきらないときは、分けて出す</label></div>
     <div class="row" style="margin:6px 0"><label title="メールアドレス・電話番号・郵便番号・長い ID の URL・メールの差出人と宛先を伏せます。名前は、下に登録した語だけを置き換えます。この用途の設定として覚えます"><input type="checkbox" id="exMask"> 個人情報を伏せる</label></div>
     <div id="exWordsBox" hidden><div class="src">伏せたい語を、1 行に 1 つ、「語=代わりの言葉」で（例: 山田太郎=Aさん）。名前は、ここに登録したものだけを置き換えます。</div>
@@ -477,6 +478,7 @@ async function renderThemes(selId) {
   $('exMask').checked = thData.mask.on; $('exWords').value = (thData.mask.words || []).map(w => w[0] + '=' + w[1]).join('\n'); $('exWordsBox').hidden = !thData.mask.on;
   renderClips();
 }
+const nameOf = k => (k.rel || '').split(/[\\/]/).pop().replace(/\.[^.]*$/, '');                // 文書名（ファイル名。拡張子の前）
 function renderClips() {
   const t = thData.themes.find(t => t.id === curTheme);
   $('thClipBar').hidden = $('thOps').hidden = !t;
@@ -486,6 +488,7 @@ function renderClips() {
   const f = $('thClipFilter').value.trim().toLowerCase();
   let cl = t.clips.filter(k => !f || (k.title + ' ' + k.heading + ' ' + k.snippet).toLowerCase().includes(f));
   if ($('thSort').value === 'date') cl = cl.slice().sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+  else if ($('thSort').value === 'name') cl = cl.slice().sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'ja', { numeric: true, sensitivity: 'base' }) || a.line - b.line);
   $('thClips').innerHTML = cl.length ? cl.map(k => `<div class="clip" data-id="${k.id}"><input type="checkbox" class="cpick" data-id="${k.id}"> <span class="badge">${esc(k.kind)}</span><b>${esc(k.title)}</b>　${esc((k.date || '').slice(0, 10))}　› ${esc(k.heading || '（先頭）')}${k.missing ? ' <span class="badge warn">文書が見つかりません</span>' : ''}<div class="m">${esc(k.snippet)}</div></div>`).join('')
     : '<div class="src" style="padding:10px">このテーマには、まだ何も入っていません。「検索」の結果から追加してください。</div>';
   $('thPrev').innerHTML = '<div class="src" style="padding:10px">上の一覧の項目を押すと、内容が出ます。</div>';
@@ -542,7 +545,7 @@ $('exGo').onclick = async () => {
   const v = $('exScope').value, scope = v.startsWith('t:') ? { theme: +v.slice(2) } : v.startsWith('c:') ? { category: v.slice(2) } : { coll: true };
   if (!thData.themes.length) { $('exMsg').textContent = '書き出すテーマがありません。'; return; }
   const words = $('exWords').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
-  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked);
+  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked, $('exOrder').value);
   if (r.error) { $('exMsg').textContent = r.error; return; }
   exParts = r.parts && r.parts.length ? r.parts : [r.text];
   $('exPartSel').innerHTML = exParts.map((t, i) => `<option value="${i}">パート ${i + 1} / ${exParts.length}（${t.length.toLocaleString()} 文字）</option>`).join(''); $('exPartBox').hidden = exParts.length < 2;

@@ -5,6 +5,7 @@
 - 書き出しは、読むだけ。文書は、書き換えない。
 """
 import json
+import os
 import re
 import time
 
@@ -29,6 +30,14 @@ _PATTERNS = [
     ("電話番号", re.compile(r"(?<![\d-])0\d{1,4}[-‐ー−]\d{1,4}[-‐ー−]\d{3,4}(?![\d-])|(?<![\d-])0[789]0\d{8}(?!\d)"), "[電話番号]"),
 ]
 _HEADER = re.compile(r"^(\s*(?:>\s*)*)- \*\*(差出人|宛先|Cc|Bcc)\*\*:\s*(.*)$")
+
+
+def name_key(rel):
+    """文書名（ファイル名。拡張子の前）の並べ替えの鍵。全角半角・大小を同じに見て、数字は、数の大きさで比べる（第2回 < 第10回）。"""
+    import unicodedata
+    base = os.path.splitext(os.path.basename(rel.replace("\\", "/")))[0]
+    t = unicodedata.normalize("NFKC", base).casefold()
+    return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", t) if p]
 
 
 class Themes:
@@ -133,11 +142,12 @@ class Themes:
             self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", ("mask:" + coll, json.dumps({"on": bool(on), "words": words}, ensure_ascii=False)))
 
     # ---- 書き出し ----
-    def export(self, coll, scope, fmt="ai", size="16000", mask=None, clip="800", split=True):
+    def export(self, coll, scope, fmt="ai", size="16000", mask=None, clip="800", split=True, order="date"):
         """scope: {"theme": id} | {"category": 名前} | {"coll": True}。fmt: "ai"（小さい LLM に渡す、短い形）か "draft"（原稿用）。
         size: "4000" … "64000" "none"（AI 用の、1 つにまとめる文字数の上限）。
         clip: AI 用の、1 か所あたりの詳しさ。"list"（1 行ずつの一覧）"300"（要点）"800"（ふつう）"1500"（長め）"none"（全文）。
         本文は、先頭を切るのではなく、検索した語のある文を抜き出す（語が無いときは、先頭から）。語は ** で強調する。出典は、番号つきで、リンクを付ける。
+        order: 1 つのテーマの中の並び。"date"（日付順。既定）"name"（文書名＝ファイル名の順。数字は、数の大きさで比べる）"added"（追加した順）。
         split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、用途の設定）。
         {"text"（先頭のパート）, "parts": [文…], "report": {...}, "omitted": 入らなかった数, "count": 入れた数} を返す。"""
         mask = mask if mask is not None else self.get_mask(coll)
@@ -151,7 +161,10 @@ class Themes:
         entries, n = [], 0                         # (テーマの見出し, 1 か所の文, 目次の 1 行)。あとで、上限ごとに、パートに詰める
         for t in themes:
             clips = [self._clip_data(coll, c) for c in self.db.execute("SELECT * FROM clips WHERE theme_id=?", (t["id"],)).fetchall()]
-            clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
+            if order == "name":
+                clips.sort(key=lambda c: (name_key(c["rel"]), c["line"]))               # 文書名（ファイル名）の順。ファイルの日付が、発行の順とは限らないとき
+            elif order != "added":
+                clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
             th = self._theme_head(t, fmt, len(clips))
             if not clips:
                 entries.append((th, "", ""))

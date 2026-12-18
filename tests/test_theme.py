@@ -213,3 +213,23 @@ def test_目次の項目と見出しの目印が_1対1でつながる_パート�
         assert links and links == ids                         # そのパートの目次の項目と、見出しの目印が、同じ順で対応する
         all_ids += ids
     assert len(all_ids) == len(set(all_ids)) == 6             # 全体で、重ならない
+
+
+def test_書き出しの並びは_日付順_文書名順_追加した順を選べる_文書名は数の大きさで比べる(tmp_path):
+    root = str(tmp_path / "d")
+    # ファイルの日付は、発行の順とは逆（第10回が、いちばん古い）
+    for n, day in ((10, "2026-01-01"), (2, "2026-03-01"), (1, "2026-02-01")):
+        put(root, "第%d回議事録.md" % n, "<!-- Handy Convert 出典\nsource: x\nconverted: %sT00:00:00\n-->\n# 議事録\n\n報告 %d の本文です。\n" % (day, n))
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    for n in (2, 10, 1):                                                       # 追加した順は、2 → 10 → 1
+        th.add_clip("c", "議事録", "", "第%d回議事録.md" % n, 1, "議事録")
+    mk = {"on": False, "words": []}
+
+    def order(o):
+        t = th.export("c", {"coll": True}, "ai", "none", mask=mk, clip="list", order=o)["text"]
+        return [int(m) for m in dict.fromkeys(__import__("re").findall(r"第(\d+)回議事録", t))]      # 出てきた順（重複は除く）
+    assert order("name") == [1, 2, 10]                                         # 文書名の順。数字は、数の大きさ（10 が 2 より後）
+    assert order("added") == [2, 10, 1]
+    assert hs_theme.name_key("a/第2回.md") < hs_theme.name_key("a/第10回.md") and hs_theme.name_key("Ａ１.md") == hs_theme.name_key("a1.md")

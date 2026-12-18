@@ -103,6 +103,10 @@ def run():
         check('日付は、原本の更新日（変換した日ではない）', '日付: ' + time.strftime('%Y-%m-%d') in text, True)   # 見本の原本も、今日作ったため、今日。実データでは原本の日付
         js("document.getElementById('tabTheme').click()"); time.sleep(1.0)
         check('まとめの画面に、テーマが出る', js("document.getElementById('tabTheme').textContent.includes('まとめ')"), True)
+        js("document.querySelector('.throw').click()"); time.sleep(0.8)
+        js("document.getElementById('thSort').value = 'name'; document.getElementById('thSort').dispatchEvent(new Event('change'))"); time.sleep(0.5)
+        rels = js("[...document.querySelectorAll('#thClips .clip')].map(e => e.textContent)")
+        check('文書名順で、第1回が、第2回より前に出る', len(rels) == 4 and next(i for i, t in enumerate(rels) if '第1回' in t) < next(i for i, t in enumerate(rels) if '第2回' in t), True)
         print('RESULT', sum(results), '/', len(results), flush=True)
     except Exception:
         import traceback; traceback.print_exc()
