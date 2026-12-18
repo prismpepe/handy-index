@@ -21,6 +21,7 @@ import hs_index
 import hs_query
 import hs_refresh
 import hs_source
+import hs_theme
 import hs_text
 import otherapp
 import winplace
@@ -324,6 +325,64 @@ class Api:
                 "heading": row["heading"] if row else "", "line": row["line"] if row else 1, "html": _mark_re(text, regex, case) if regex else _mark(text, words or []),
                 "images": self._images_of(d, text), "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
+
+    # ---- まとめ（用途 › カテゴリー › テーマ › 切り取り） ----
+    @property
+    def th(self):
+        if getattr(self, "_th", None) is None or self._th.idx is not self.idx:
+            self._th = hs_theme.Themes(self.idx)
+        return self._th
+
+    def theme_list(self, coll):
+        return {"themes": self.th.themes(coll), "mask": self.th.get_mask(coll)}
+
+    def theme_add(self, coll, theme, category, doc_id, line):
+        """いま開いている区画を、テーマに足す（テーマが無ければ作る）。"""
+        d = self.idx.get_doc(int(doc_id))
+        if not d:
+            return {"error": "索引にありません。"}
+        row = self.idx.db.execute("SELECT heading, line FROM sec WHERE doc_id=? AND line<=? ORDER BY line DESC LIMIT 1", (d["id"], int(line or 1))).fetchone()
+        try:
+            tid, added = self.th.add_clip(coll or d["coll"], theme, category, d["rel"], row["line"] if row else 1, row["heading"] if row else "")
+        except ValueError as e:
+            return {"error": str(e)}
+        return {"theme_id": tid, "added": added, "note": ("「%s」に足しました。" if added else "「%s」には、もう入っています。") % theme}
+
+    def theme_remove_clip(self, clip_id):
+        self.th.remove_clip(int(clip_id))
+        return {}
+
+    def theme_rename(self, theme_id, name, category=None):
+        try:
+            self.th.rename_theme(int(theme_id), name, category)
+        except ValueError as e:
+            return {"error": str(e)}
+        return {}
+
+    def theme_delete(self, theme_id):
+        self.th.delete_theme(int(theme_id))
+        return {}
+
+    def theme_export(self, coll, scope, fmt, size, mask):
+        """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この用途の設定として覚える。"""
+        scope = scope if isinstance(scope, dict) else {}
+        mask = mask if isinstance(mask, dict) else {}
+        words = [(w[0], w[1]) for w in (mask.get("words") or []) if isinstance(w, (list, tuple)) and len(w) == 2]
+        self.th.set_mask(coll, bool(mask.get("on")), words)
+        try:
+            return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "8000"), self.th.get_mask(coll))
+        except Exception as e:
+            applog.log("書き出しに失敗: %s: %s" % (type(e).__name__, e))
+            return {"error": "書き出せませんでした（%s: %s）" % (type(e).__name__, e)}
+
+    def save_text(self, text, name):
+        """書き出した文を、ファイルに保存する（名前を付けて保存の画面を出す）。"""
+        path = dialogs.pick_save(None, str(name or "まとめ.md"), "md")
+        if not path:
+            return {"cancel": True}
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(str(text or ""))
+        return {"path": path, "note": "保存しました: " + path}
 
     def skipped(self, coll=None):
         return self.idx.skipped(coll or None)

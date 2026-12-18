@@ -36,6 +36,11 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .thumbs figcaption { font-size: 11px; color: var(--muted, #888); word-break: break-all; }
 .thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+#dlgAdd .row, #dlgTheme .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+details.thm { margin: 6px 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; }
+details.thm summary { cursor: pointer; }
+details.thm .sub { margin: 4px 0 4px 14px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); padding: 3px 8px; font-size: 13px; }
+details.thm .sub a, #thList summary a { color: var(--accent); }
 details.notes { margin: 6px 0; }
 details.notes { border: 2px solid var(--danger); border-radius: 6px; background: color-mix(in srgb, var(--danger) 8%, var(--bg)); padding: 2px 8px; }
 details.notes summary { cursor: pointer; color: var(--danger); font-weight: 600; font-size: 14px; padding: 4px 0; }
@@ -71,7 +76,7 @@ progress { flex: 1; }
 </head>
 <body>
 <div id="head"><h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">変換した文書・メールを、まとめて探す</span></h1>
-  <button id="btnColl">検索の対象・索引...</button><button id="btnAbout">このアプリについて</button></div>
+  <button id="btnTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">まとめ...</button><button id="btnColl">検索の対象・索引...</button><button id="btnAbout">このアプリについて</button></div>
 <div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
 <div id="filters">
   <label>対象 <select id="fColl"></select></label>
@@ -101,6 +106,28 @@ progress { flex: 1; }
     <div class="row"><input type="text" id="cName" placeholder="名前（例: 管理組合）" size="16"><input type="text" id="cRoot" placeholder="フォルダー" readonly style="flex:1"><button id="cPick">選ぶ...</button><button id="cAdd" class="primary">足す</button></div>
     <div id="cMsg" class="roots"></div></div>
   <div style="text-align:right"><button id="cClose">閉じる</button></div></dialog>
+<dialog id="dlgAdd"><h3 style="margin-top:0">まとめに追加</h3>
+  <div class="src" id="addWhat"></div>
+  <div class="row" style="margin:8px 0"><label>テーマ <select id="addSel"></select></label></div>
+  <div class="row" style="margin:8px 0"><input type="text" id="addName" placeholder="新しいテーマの名前（例: 排水管の洗浄）" style="flex:1"><input type="text" id="addCat" placeholder="カテゴリー（省略できます）" size="18" list="catList"><datalist id="catList"></datalist></div>
+  <div id="addMsg" class="roots"></div>
+  <div style="text-align:right"><button class="primary" id="addGo">追加</button> <button id="addClose">閉じる</button></div></dialog>
+<dialog id="dlgTheme" style="width:900px"><h3 style="margin-top:0">まとめ <span class="src" id="thColl"></span></h3>
+  <div class="src">テーマごとに、文書の場所（本文のコピーではなく、場所）を集めます。書き出しは、読むだけです（文書は書き換えません）。</div>
+  <div id="thList"></div>
+  <div class="coll"><b>書き出す</b>
+    <div class="row" style="margin:6px 0">
+      <label>範囲 <select id="exScope"></select></label>
+      <label>形式 <select id="exFmt"><option value="ai">AI 用（短く、出典つき）</option><option value="draft">原稿用（引用と出典リンク）</option></select></label>
+      <label id="exSizeBox">文字数の上限 <select id="exSize"><option value="4000">4,000</option><option value="8000" selected>8,000</option><option value="16000">16,000</option><option value="none">なし</option></select></label></div>
+    <div class="row" style="margin:6px 0"><label title="メールアドレス・電話番号・郵便番号・長い ID の URL・メールの差出人と宛先を伏せます。名前は、下に登録した語だけを置き換えます。この用途の設定として覚えます"><input type="checkbox" id="exMask"> 個人情報を伏せる</label></div>
+    <div id="exWordsBox" hidden><div class="src">伏せたい語を、1 行に 1 つ、「語=代わりの言葉」で（例: 山田太郎=Aさん）。名前は、ここに登録したものだけを置き換えます。</div>
+      <textarea id="exWords" rows="3" style="width:100%"></textarea></div>
+    <div class="row" style="margin:6px 0"><button class="primary" id="exGo">書き出す</button><span id="exMsg" class="roots"></span></div>
+    <div id="exReport" class="note" hidden></div>
+    <textarea id="exText" rows="12" style="width:100%" hidden readonly></textarea>
+    <div class="row" id="exBtns" hidden style="margin:6px 0"><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button></div></div>
+  <div style="text-align:right;margin-top:8px"><button id="thClose">閉じる</button></div></dialog>
 <dialog id="dlgAbout"><h3 style="margin-top:0">__APP_NAME__ v__APP_VERSION__</h3>
   <p>Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索します。通信はしません。</p>
   <p>画面の「元の文書を開く」は、メール・PDF・Word などの原本を、「Viewer / Editor で開く」は、該当の位置へ移って Markdown を開きます。</p>
@@ -204,13 +231,14 @@ async function select(i, k, g) {
   $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
     ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
     ${(d.notes || []).length ? `<details class="notes"><summary>⚠ 変換の注意 ${d.notes.length} 件 ▸（クリックで開く）</summary>${d.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</details>` : ''}
-    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
+    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bTheme">まとめに追加...</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     ${imagesHtml(d.images)}
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
   const find = words[0] || (last.regex ? (cur.snippet.match(new RegExp($('q').value, last.case ? '' : 'i')) || [''])[0] : '');
   const run = async (fn, ...a) => { const r = await fn(...a); $('msg').textContent = r.error || r.note || ''; };
   document.querySelectorAll('#detail .thumb').forEach(im => im.onclick = () => api.open_image(im.dataset.path));
+  $('bTheme').onclick = () => openAdd(cur, d);
   $('bOrig').onclick = () => run(api.open_original, cur.doc_id);
   $('bView').onclick = () => run(api.open_viewer, cur.doc_id, cur.line, find);
   $('bEdit').onclick = () => run(api.open_editor, cur.doc_id, cur.line, find);
@@ -297,6 +325,63 @@ $('appList').addEventListener('click', async e => {
   if (r.error) { alert(r.error); return; }
   renderApps();
 });
+// ---- まとめ ----
+let thData = null;
+async function loadThemes() { const c = $('fColl').value; thData = await api.theme_list(c); return thData; }
+async function openAdd(x, d) {
+  const c = $('fColl').value; await loadThemes();
+  $('addWhat').textContent = `${d.title}　› ${d.heading || '（先頭）'}（${d.line} 行目から）　＝ 用途「${c}」`;
+  $('addSel').innerHTML = '<option value="">（新しいテーマを作る）</option>' + thData.themes.map(t => `<option value="${t.id}">${esc((t.category ? t.category + ' › ' : '') + t.name)}（${t.clips.length}）</option>`).join('');
+  $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
+  $('addName').value = ''; $('addCat').value = ''; $('addName').disabled = $('addCat').disabled = false; $('addMsg').textContent = '';
+  $('addSel').onchange = () => { const t = thData.themes.find(t => String(t.id) === $('addSel').value); $('addName').value = t ? t.name : ''; $('addCat').value = t ? t.category : ''; $('addName').disabled = $('addCat').disabled = !!t; };
+  $('addGo').onclick = async () => { const r = await api.theme_add(c, $('addName').value, $('addCat').value, x.doc_id, d.line); $('addMsg').textContent = r.error || r.note; if (!r.error) { await loadThemes(); $('addSel').innerHTML = '<option value="">（新しいテーマを作る）</option>' + thData.themes.map(t => `<option value="${t.id}">${esc((t.category ? t.category + ' › ' : '') + t.name)}（${t.clips.length}）</option>`).join(''); } };
+  $('dlgAdd').showModal();
+}
+$('addClose').onclick = () => $('dlgAdd').close();
+function exScopeOptions(selId) {
+  const cats = [...new Set(thData.themes.map(t => t.category).filter(Boolean))];
+  return thData.themes.map(t => `<option value="t:${t.id}"${String(t.id) === String(selId) ? ' selected' : ''}>テーマ: ${esc((t.category ? t.category + ' › ' : '') + t.name)}</option>`).join('')
+    + cats.map(c => `<option value="c:${esc(c)}">カテゴリー: ${esc(c)} のすべて</option>`).join('') + '<option value="all">この用途のすべて</option>';
+}
+async function renderThemes(selId) {
+  const c = $('fColl').value; $('thColl').textContent = `用途「${c}」`;
+  await loadThemes();
+  const byCat = {}; thData.themes.forEach(t => (byCat[t.category] = byCat[t.category] || []).push(t));
+  const cats = Object.keys(byCat).sort();
+  $('thList').innerHTML = !thData.themes.length ? '<div class="note" style="background:var(--panel);color:var(--fg)">まだ、テーマがありません。検索結果の詳細の「まとめに追加...」で、作れます。</div>' :
+    cats.map(cat => `<div class="coll"><b>${cat ? 'カテゴリー: ' + esc(cat) : 'カテゴリーなし'}</b>` + byCat[cat].map(t => `<details class="thm" data-id="${t.id}"${String(t.id) === String(selId) ? ' open' : ''}><summary><b>${esc(t.name)}</b>（${t.clips.length} か所）　<a href="#" data-act="ren" data-id="${t.id}">名前・カテゴリー</a>　<a href="#" data-act="del" data-id="${t.id}">テーマを消す</a></summary>` +
+      t.clips.map(k => `<div class="sub" style="cursor:default"><span class="badge">${esc(k.kind)}</span>${esc(k.title)}　${esc((k.date || '').slice(0, 10))}　› ${esc(k.heading || '（先頭）')}${k.missing ? ' <span class="badge warn">文書が見つかりません</span>' : ''}<div class="m">${esc(k.snippet)}</div>
+        <a href="#" data-act="view" data-doc="${k.doc_id}" data-line="${k.line}">Viewer で開く</a>　<a href="#" data-act="rm" data-clip="${k.id}" data-id="${t.id}">取り除く</a></div>`).join('') + '</details>').join('') + '</div>').join('');
+  $('exScope').innerHTML = exScopeOptions(selId);
+  $('exMask').checked = thData.mask.on; $('exWords').value = (thData.mask.words || []).map(w => w[0] + '=' + w[1]).join('\n'); $('exWordsBox').hidden = !thData.mask.on;
+}
+$('thList').addEventListener('click', async e => {
+  const a = e.target.closest('a[data-act]'); if (!a) return; e.preventDefault();
+  const act = a.dataset.act, id = a.dataset.id;
+  if (act === 'view') { api.open_viewer(+a.dataset.doc, +a.dataset.line, ''); return; }
+  if (act === 'rm') { await api.theme_remove_clip(+a.dataset.clip); await renderThemes(id); return; }
+  const t = thData.themes.find(t => String(t.id) === id);
+  if (act === 'del') { if (confirm(`テーマ「${t.name}」を消します（文書は消えません。集めた場所の一覧だけが消えます）。よろしいですか。`)) { await api.theme_delete(+id); await renderThemes(); } return; }
+  if (act === 'ren') { const n = prompt('テーマの名前', t.name); if (n === null) return; const cat = prompt('カテゴリー（空にすると、なし）', t.category); if (cat === null) return; const r = await api.theme_rename(+id, n, cat); if (r.error) alert(r.error); await renderThemes(id); }
+});
+$('exMask').onchange = () => { $('exWordsBox').hidden = !$('exMask').checked; };
+$('exFmt').onchange = () => { $('exSizeBox').hidden = $('exFmt').value !== 'ai'; };
+$('exGo').onclick = async () => {
+  const v = $('exScope').value, scope = v.startsWith('t:') ? { theme: +v.slice(2) } : v.startsWith('c:') ? { category: v.slice(2) } : { coll: true };
+  if (!thData.themes.length) { $('exMsg').textContent = '書き出すテーマがありません。'; return; }
+  const words = $('exWords').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
+  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words });
+  if (r.error) { $('exMsg').textContent = r.error; return; }
+  $('exMsg').textContent = `${r.count} か所を書き出しました（${r.text.length.toLocaleString()} 文字）。`;
+  const rp = Object.entries(r.report || {}).map(([k, n]) => `${k} ${n} 件`).join('、');
+  $('exReport').hidden = !($('exMask').checked); $('exReport').textContent = $('exMask').checked ? ('伏せたもの: ' + (rp || 'なし') + '。' + (r.warning || '')) : '';
+  $('exText').hidden = false; $('exText').value = r.text; $('exBtns').hidden = false;
+};
+$('exCopy').onclick = () => { api.copy_text($('exText').value); $('exMsg').textContent = 'コピーしました。'; };
+$('exSave').onclick = async () => { const r = await api.save_text($('exText').value, $('exFmt').value === 'ai' ? 'まとめ（AI用）.md' : 'まとめ（原稿用）.md'); if (!r.cancel) $('exMsg').textContent = r.error || r.note; };
+$('btnTheme').onclick = async () => { if (!$('fColl').value) { setSummary('先に、検索の対象を作ってください。', true); return; } await renderThemes(); $('exText').hidden = true; $('exBtns').hidden = true; $('exReport').hidden = true; $('exMsg').textContent = ''; $('dlgTheme').showModal(); };
+$('thClose').onclick = () => $('dlgTheme').close();
 $('btnAbout').onclick = async () => { await renderApps(); $('dlgAbout').showModal(); };
 $('aClose').onclick = () => $('dlgAbout').close();
 (async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { for (const c of state.collections) { const q = await api.find_changes(c.name); if (q.pairs) { pendingNote = ('差し替えされた添付が ' + q.pairs + ' 件あります（「検索の対象・索引...」から反映できます）' + (q.undecided ? '。決められないもの ' + q.undecided + ' 件' : '')); setSummary(pendingNote, false); break; } } const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || ('索引を更新しました。' + (pendingNote ? '　' + pendingNote : '')), !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();

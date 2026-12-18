@@ -1,0 +1,97 @@
+"""まとめ（テーマ・切り取り・書き出し・伏せ字）の試験。"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import hs_index  # noqa: E402
+import hs_theme  # noqa: E402
+from test_core import put  # noqa: E402
+
+LINE = "排水管の洗浄は来月の十日に実施する予定です"
+
+
+def setup(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "元.md", "# 洗浄のお知らせ\n\n- **差出人**: 山田 太郎 (yamada@example.com)\n- **宛先**: 鈴木 (suzuki@example.com)\n- **日時**: 2026-01-01 10:00:00+09:00\n\n%s\n連絡は 03-1234-5678 まで。〒150-0001\n" % LINE)
+    put(root, "返信.md", "# Re 洗浄のお知らせ\n\n- **差出人**: 鈴木 (suzuki@example.com)\n- **日時**: 2026-01-02 10:00:00+09:00\n\n了解です。\n\n> %s\n" % LINE)
+    put(root, "記事.md", "# 修繕の記事\n\n## 費用\n\n足場の費用は 1,200 万円でした。詳しくは https://example.com/a/0123456789abcdef0123 を見てください。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    return idx, hs_theme.Themes(idx)
+
+
+def test_テーマに切り取りを足す_同じ場所は重ならない_複数のテーマに入れられる(tmp_path):
+    idx, th = setup(tmp_path)
+    tid, added = th.add_clip("c", "洗浄", "管理", "元.md", 1, "洗浄のお知らせ")
+    assert added
+    assert th.add_clip("c", "洗浄", "管理", "元.md", 1)[1] is False                  # 同じ場所は、足さない
+    th.add_clip("c", "ほか", "", "元.md", 1)                                          # 別のテーマには入れられる
+    ts = th.themes("c")
+    assert [(t["category"], t["name"], len(t["clips"])) for t in ts] == [("", "ほか", 1), ("管理", "洗浄", 1)]
+    assert ts[1]["clips"][0]["title"] == "洗浄のお知らせ" and not ts[1]["clips"][0]["missing"]
+    th.rename_theme(tid, "排水管の洗浄")
+    th.remove_clip(ts[0]["clips"][0]["id"])
+    th.delete_theme(tid)
+    assert [t["name"] for t in th.themes("c")] == ["ほか"]
+
+
+def test_索引を作り直しても_まとめは残る_文書が消えたら_missing(tmp_path):
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    th.add_clip("c", "洗浄", "", "返信.md", 1)
+    idx.db.execute("UPDATE meta SET v='0' WHERE k='ver'"); idx.db.commit()
+    th2 = hs_theme.Themes(idx)
+    assert len(th2.themes("c")[0]["clips"]) == 2
+    os.remove(str(tmp_path / "d" / "返信.md"))
+    idx.update("c")
+    assert [c["missing"] for c in th2.themes("c")[0]["clips"]] == [False, True]
+
+
+def test_AI用の書き出し_引用の重複は1回だけ_上限で切って件数を言う(tmp_path):
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "返信.md", 1)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    r = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})
+    assert r["count"] == 2 and r["text"].count(LINE) == 1                     # 元に 1 回。返信の引用は、省く
+    assert r["text"].index("元.md") < r["text"].index("返信.md")             # 古い順
+    small = th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []})
+    assert len(small["text"]) <= 4000
+    # 上限を極端に小さくして、切り捨てを確かめる
+    old = dict(hs_theme.SIZES); hs_theme.SIZES["4000"] = 300
+    try:
+        cut = th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []})
+    finally:
+        hs_theme.SIZES.update(old)
+    assert cut["omitted"] >= 1 and "ほか %d 件は、文字数の上限のため、入っていません" % cut["omitted"] in cut["text"]
+
+
+def test_原稿用の書き出し_引用と出典(tmp_path):
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "費用", "ブログ", "記事.md", 5, "費用")
+    r = th.export("c", {"theme": th.themes("c")[0]["id"]}, "draft", mask={"on": False, "words": []})
+    assert "## ブログ › 費用" in r["text"] and "> 足場の費用は" in r["text"] and "出典: 記事.md" in r["text"] and "file:///" in r["text"]
+
+
+def test_伏せ字_パターン_差出人_登録語_件数の報告(tmp_path):
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    th.add_clip("c", "洗浄", "", "返信.md", 1)
+    th.add_clip("c", "費用", "", "記事.md", 5)
+    r = th.export("c", {"coll": True}, "ai", "none", mask={"on": True, "words": [["足場", "［工事］"]]})
+    t = r["text"]
+    for raw in ("yamada@example.com", "suzuki@example.com", "03-1234-5678", "150-0001", "0123456789abcdef0123", "山田 太郎", "足場"):
+        assert raw not in t, raw
+    assert "差出人 A" in t and "差出人 B" in t and "［工事］" in t
+    rep = r["report"]
+    assert rep["メールアドレス"] >= 1 and rep["電話番号"] == 1 and rep["郵便番号"] == 1 and rep["URL"] == 1 and rep["登録した語"] >= 1
+    assert "登録した語だけ" in r["warning"]
+    off = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})
+    assert "yamada@example.com" in off["text"] and off["report"] == {} and off["warning"] == ""
+
+
+def test_用途ごとの伏せ字の設定を覚える(tmp_path):
+    idx, th = setup(tmp_path)
+    assert th.get_mask("c") == {"on": False, "words": []}
+    th.set_mask("c", True, [["山田", "Aさん"], ["", "x"]])
+    assert th.get_mask("c") == {"on": True, "words": [["山田", "Aさん"]]}
