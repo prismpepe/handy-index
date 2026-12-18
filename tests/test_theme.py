@@ -117,9 +117,41 @@ def test_AI用の書き出し_入りきらない分は_捨てずにパートに�
     assert "（パート 1 / %d）" % len(r["parts"]) in r["parts"][0] and "## t" in r["parts"][1]       # 続きのパートにも、テーマの見出しが付く
     short = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="300")
     full = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="none")
-    assert len(short["text"]) < len(full["text"]) and "出典の文書で" in short["text"] and len(short["parts"]) == 1
+    assert len(short["text"]) < len(full["text"]) and "出典 [" in short["text"] and "…（ほかの内容は" in short["text"] and len(short["parts"]) == 1
 
 
 def test_まとめて足す(tmp_path):
     idx, th = setup(tmp_path)
     assert th.add_clips("c", "t", "", [("元.md", 1, ""), ("返信.md", 1, ""), ("元.md", 1, "")]) == (2, 1)
+
+
+def test_要点は_先頭の切り捨てではなく_検索した語のある文_語は強調_出典にリンク(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "m.md", "# 件名\n\n- **差出人**: A\n- **日時**: 2026-01-01 10:00:00+09:00\n\nお世話になっております。\n" + "関係のない話です。" * 40 +
+        "\n排水管の洗浄は十日に行います。\nよろしくお願いします。\n\n--\n署名の会社名\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    th.add_clip("c", "t", "", "m.md", 1, words=["排水管"])
+    r = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="300")
+    t = r["text"]
+    assert "**排水管**の洗浄は十日に行います。" in t and "関係のない話" not in t            # 語のある文だけ。先頭の挨拶や、関係のない文は入らない
+    assert "署名の会社名" not in t and "file:///" in t and "出典: m.md" in t
+    li = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="list")["text"]
+    assert li.count("\n[1]") + li.startswith("[1]") >= 1 and "｜件名｜" in li and "出典: m.md" in li
+    masked = th.export("c", {"coll": True}, "ai", "none", mask={"on": True, "words": []}, clip="300")["text"]
+    assert "file:///" not in masked and "C:/Users" not in masked                          # 伏せるときは、利用者名の入るパスを出さない
+
+
+def test_空のテーマを作る_切り取りを移す_コピーする(tmp_path):
+    idx, th = setup(tmp_path)
+    a = th.create_theme("c", "A", "x")
+    assert th.create_theme("c", "A", "x") == a                                         # 同じものは、同じ id
+    b = th.create_theme("c", "B")
+    th.add_clip("c", "A", "x", "元.md", 1); th.add_clip("c", "A", "x", "返信.md", 1)
+    ids = [c["id"] for c in next(t for t in th.themes("c") if t["id"] == a)["clips"]]
+    assert th.move_clips(ids[:1], b) == 1
+    assert th.move_clips(ids[1:], b, copy=True) == 1
+    ts = {t["id"]: len(t["clips"]) for t in th.themes("c")}
+    assert ts == {a: 1, b: 2}
+    assert th.move_clips(ids[1:], b, copy=True) == 0                                    # 重ならない

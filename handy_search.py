@@ -287,7 +287,7 @@ class Api:
         if not rows:
             return {"error": "足す文書がありません。"}
         try:
-            added, dup = self.th.add_clips(coll, theme, category, rows)
+            added, dup = self.th.add_clips(coll, theme, category, rows, words=([] if p.get("regex") or not p.get("q") else hs_query.parse(str(p.get("q")))[1]))
         except ValueError as e:
             return {"error": str(e)}
         return {"added": added, "dup": dup, "note": "「%s」に %d か所を足しました%s。" % (theme, added, "（%d か所は、もう入っていました）" % dup if dup else "")}
@@ -365,17 +365,32 @@ class Api:
     def theme_list(self, coll):
         return {"themes": self.th.themes(coll), "mask": self.th.get_mask(coll)}
 
-    def theme_add(self, coll, theme, category, doc_id, line):
+    def theme_add(self, coll, theme, category, doc_id, line, words=None):
         """いま開いている区画を、テーマに足す（テーマが無ければ作る）。"""
         d = self.idx.get_doc(int(doc_id))
         if not d:
             return {"error": "索引にありません。"}
         row = self.idx.db.execute("SELECT heading, line FROM sec WHERE doc_id=? AND line<=? ORDER BY line DESC LIMIT 1", (d["id"], int(line or 1))).fetchone()
         try:
-            tid, added = self.th.add_clip(coll or d["coll"], theme, category, d["rel"], row["line"] if row else 1, row["heading"] if row else "")
+            tid, added = self.th.add_clip(coll or d["coll"], theme, category, d["rel"], row["line"] if row else 1, row["heading"] if row else "", words=[str(w) for w in (words or [])])
         except ValueError as e:
             return {"error": str(e)}
         return {"theme_id": tid, "added": added, "note": ("「%s」に足しました。" if added else "「%s」には、もう入っています。") % theme}
+
+    def theme_create(self, coll, theme, category=""):
+        try:
+            return {"theme_id": self.th.create_theme(coll, theme, category)}
+        except ValueError as e:
+            return {"error": str(e)}
+
+    def theme_move(self, clip_ids, to_theme_id, copy=False):
+        n = self.th.move_clips([int(x) for x in (clip_ids or [])], int(to_theme_id), bool(copy))
+        return {"n": n, "note": "%d か所を%sました。" % (n, "コピーし" if copy else "移し")}
+
+    def theme_remove_clips(self, clip_ids):
+        for x in clip_ids or []:
+            self.th.remove_clip(int(x))
+        return {}
 
     def theme_remove_clip(self, clip_id):
         self.th.remove_clip(int(clip_id))

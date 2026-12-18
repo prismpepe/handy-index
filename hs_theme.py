@@ -14,7 +14,7 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS themes (id INTEGER PRIMARY KEY, coll TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
   created TEXT, UNIQUE (coll, category, name));
 CREATE TABLE IF NOT EXISTS clips (id INTEGER PRIMARY KEY, theme_id INTEGER NOT NULL, rel TEXT NOT NULL, heading TEXT, line INTEGER,
-  note TEXT, added TEXT, UNIQUE (theme_id, rel, line));
+  note TEXT, added TEXT, words TEXT, UNIQUE (theme_id, rel, line));
 CREATE INDEX IF NOT EXISTS clips_theme ON clips (theme_id);
 """
 
@@ -36,6 +36,8 @@ class Themes:
         self.idx = idx
         self.db = idx.db
         self.db.executescript(_SCHEMA)
+        if "words" not in [r[1] for r in self.db.execute("PRAGMA table_info(clips)")]:
+            self.db.execute("ALTER TABLE clips ADD COLUMN words TEXT")
 
     # ---- テーマ・切り取り ----
     def themes(self, coll):
@@ -52,7 +54,7 @@ class Themes:
             out.append({"id": t["id"], "category": t["category"], "name": t["name"], "clips": clips})
         return out
 
-    def add_clip(self, coll, theme, category, rel, line, heading="", note=""):
+    def add_clip(self, coll, theme, category, rel, line, heading="", note="", words=None):
         """テーマ（無ければ作る）に、場所を足す。同じ場所が、もうあれば、足さない。(テーマの id, 足したか) を返す。"""
         theme, category = (theme or "").strip(), (category or "").strip()
         if not theme:
@@ -61,18 +63,42 @@ class Themes:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO themes (coll, category, name, created) VALUES (?,?,?,?)", (coll, category, theme, now))
             tid = self.db.execute("SELECT id FROM themes WHERE coll=? AND category=? AND name=?", (coll, category, theme)).fetchone()[0]
-            cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added) VALUES (?,?,?,?,?,?)",
-                                  (tid, rel, heading, int(line or 1), note, now))
+            cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words) VALUES (?,?,?,?,?,?,?)",
+                                  (tid, rel, heading, int(line or 1), note, now, json.dumps(list(words or []), ensure_ascii=False)))
         return tid, cur.rowcount > 0
 
-    def add_clips(self, coll, theme, category, rows):
-        """まとめて足す。rows: [(rel, line, heading)]。(足した数, もう入っていた数) を返す。"""
+    def add_clips(self, coll, theme, category, rows, words=None):
+        """まとめて足す。rows: [(rel, line, heading)]。words: 検索した語（書き出しで、要点を選ぶのに使う）。(足した数, もう入っていた数) を返す。"""
         added = dup = 0
         for rel, line, heading in rows:
-            _, ok = self.add_clip(coll, theme, category, rel, line, heading)
+            _, ok = self.add_clip(coll, theme, category, rel, line, heading, words=words)
             added += ok
             dup += not ok
         return added, dup
+
+    def create_theme(self, coll, theme, category=""):
+        """空のテーマを作る（あれば、その id）。"""
+        theme, category = (theme or "").strip(), (category or "").strip()
+        if not theme:
+            raise ValueError("テーマの名前を入れてください。")
+        with self.db:
+            self.db.execute("INSERT OR IGNORE INTO themes (coll, category, name, created) VALUES (?,?,?,?)", (coll, category, theme, time.strftime("%Y-%m-%dT%H:%M:%S")))
+        return self.db.execute("SELECT id FROM themes WHERE coll=? AND category=? AND name=?", (coll, category, theme)).fetchone()[0]
+
+    def move_clips(self, clip_ids, to_theme_id, copy=False):
+        """切り取りを、別のテーマへ移す（copy なら、コピー）。行き先に、同じ場所が、もうあれば、重ねない。(移した・コピーした数) を返す。"""
+        n = 0
+        with self.db:
+            for cid in clip_ids:
+                c = self.db.execute("SELECT * FROM clips WHERE id=?", (cid,)).fetchone()
+                if not c or c["theme_id"] == to_theme_id:
+                    continue
+                cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words) VALUES (?,?,?,?,?,?,?)",
+                                      (to_theme_id, c["rel"], c["heading"], c["line"], c["note"], c["added"], c["words"]))
+                n += cur.rowcount
+                if not copy:
+                    self.db.execute("DELETE FROM clips WHERE id=?", (cid,))
+        return n
 
     def remove_clip(self, clip_id):
         with self.db:
@@ -109,26 +135,29 @@ class Themes:
     # ---- 書き出し ----
     def export(self, coll, scope, fmt="ai", size="16000", mask=None, clip="800", split=True):
         """scope: {"theme": id} | {"category": 名前} | {"coll": True}。fmt: "ai"（小さい LLM に渡す、短い形）か "draft"（原稿用）。
-        size: "4000" … "64000" "none"（AI 用の、1 つにまとめる文字数の上限）。clip: AI 用の、1 か所あたりの本文の長さ（"300" "800" "1500" "none"）。
+        size: "4000" … "64000" "none"（AI 用の、1 つにまとめる文字数の上限）。
+        clip: AI 用の、1 か所あたりの詳しさ。"list"（1 行ずつの一覧）"300"（要点）"800"（ふつう）"1500"（長め）"none"（全文）。
+        本文は、先頭を切るのではなく、検索した語のある文を抜き出す（語が無いときは、先頭から）。語は ** で強調する。出典は、番号つきで、リンクを付ける。
         split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、用途の設定）。
         {"text"（先頭のパート）, "parts": [文…], "report": {...}, "omitted": 入らなかった数, "count": 入れた数} を返す。"""
         mask = mask if mask is not None else self.get_mask(coll)
         masker = _Masker(mask.get("on"), mask.get("words") or [])
         themes = self._scoped(coll, scope)
         cap = SIZES.get(str(size), 16000) if fmt == "ai" else None
-        limit = CLIP_CHARS.get(str(clip), 800) if fmt == "ai" else None
+        mode = str(clip) if fmt == "ai" else "draft"
+        limit = CLIP_CHARS.get(mode, 800) if mode not in ("list", "draft") else None
         seen = set()                               # 書き出した行（引用の重複を、1 回だけにする）
-        head = self._head(coll, scope, themes, fmt)
-        entries = []                               # (テーマの見出し, 1 か所の文)。あとで、上限ごとに、パートに詰める
+        head = self._head(coll, fmt, mode)
+        entries, n = [], 0                         # (テーマの見出し, 1 か所の文)。あとで、上限ごとに、パートに詰める
         for t in themes:
             clips = [self._clip_data(coll, c) for c in self.db.execute("SELECT * FROM clips WHERE theme_id=?", (t["id"],)).fetchall()]
             clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
-            th = self._theme_head(t, fmt)
+            th = self._theme_head(t, fmt, len(clips))
             if not clips:
                 entries.append((th, ""))
-            for n, c in enumerate(clips, 1):
-                body = self._cut(self._body(c, seen, fmt), limit)
-                entries.append((th, masker.apply(self._format(c, body, fmt, n, masker), True)))
+            for c in clips:
+                n += 1
+                entries.append((th, masker.apply(self._format(c, n, fmt, mode, limit, seen, masker), True)))
         parts, cur, cur_th, used, count, omitted = [], [], None, len(head), 0, 0
         for th, text in entries:
             add = (th if th != cur_th else "") + text
@@ -143,16 +172,15 @@ class Themes:
             cur.append(add); cur_th = th; used += len(add); count += bool(text)
         if cur or not parts:
             parts.append(cur)
-        n = len(parts)
+        k = len(parts)
         texts = []
         for i, blocks in enumerate(parts, 1):
-            tx = head + ("（パート %d / %d）\n\n" % (i, n) if n > 1 else "") + "".join(blocks)
-            if omitted and i == n:
+            tx = head + ("（パート %d / %d）\n\n" % (i, k) if k > 1 else "") + "".join(blocks)
+            if omitted and i == k:
                 tx += "\n（ほか %d 件は、文字数の上限のため、入っていません）\n" % omitted
             texts.append(tx)
-        text = texts[0]
         report = masker.report()
-        return {"text": text, "parts": texts, "count": count, "omitted": omitted, "report": report,
+        return {"text": texts[0], "parts": texts, "count": count, "omitted": omitted, "report": report,
                 "warning": ("名前など、パターンで見つけられないものは、伏せていません。登録した語だけを、置き換えています。" if mask.get("on") else "")}
 
     # ---- 内部 ----
@@ -165,14 +193,17 @@ class Themes:
             rows = self.db.execute("SELECT * FROM themes WHERE coll=? ORDER BY category, name", (coll,)).fetchall()
         return rows
 
-    def _head(self, coll, scope, themes, fmt):
-        if fmt == "ai":
-            return "# 資料（用途: %s）\n出典つきの抜き書きです。\n\n" % coll
-        return ""
+    @staticmethod
+    def _head(coll, fmt, mode):
+        if fmt != "ai":
+            return ""
+        how = "1 行ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は ** で強調）"
+        return "# 資料（用途: %s）\n%sです。[番号] は出典の番号で、各項目の「出典」に、元のファイルの場所があります。全文は、そのファイルで読めます。\n\n" % (coll, how)
 
-    def _theme_head(self, t, fmt):
+    @staticmethod
+    def _theme_head(t, fmt, n=0):
         cat = (t["category"] + " › ") if t["category"] else ""
-        return ("## %s%s\n\n" % (cat, t["name"])) if fmt == "ai" else ("## %s%s\n\n" % (cat, t["name"]))
+        return "## %s%s（%d 件）\n\n" % (cat, t["name"], n) if fmt == "ai" else "## %s%s\n\n" % (cat, t["name"])
 
     def _doc(self, coll, rel):
         return self.db.execute("SELECT * FROM docs WHERE coll=? AND rel=?", (coll, rel)).fetchone()
@@ -184,60 +215,99 @@ class Themes:
     def _clip_data(self, coll, c):
         d = self._doc(coll, c["rel"])
         sec = self._section(d["id"], c["line"]) if d else None
-        return {"rel": c["rel"], "line": c["line"], "heading": c["heading"] or "", "note": c["note"] or "", "missing": d is None,
+        try:
+            words = json.loads(c["words"] or "[]")
+        except (ValueError, KeyError, IndexError):
+            words = []
+        return {"rel": c["rel"], "line": c["line"], "heading": c["heading"] or "", "note": c["note"] or "", "missing": d is None, "words": words,
                 "title": d["title"] if d else c["rel"], "date": (d["date"] if d else "") or "", "from": (d["mail_from"] if d else "") or "",
                 "kind": d["kind"] if d else "", "path": d["path"] if d else "", "text": sec["text"] if sec else ""}
-
-    @staticmethod
-    def _cut(body, limit):
-        """1 か所の本文を、limit 文字までにする（行の切れ目で）。"""
-        if limit is None or len(body) <= limit:
-            return body
-        out, n = [], 0
-        for l in body.split("\n"):
-            if n + len(l) > limit and out:
-                break
-            out.append(l[:limit]); n += len(l) + 1
-        return "\n".join(out).rstrip() + "\n…（以下は、出典の文書で）"
 
     @staticmethod
     def _key(line):
         k = "".join(hs_text.normalize(line.lstrip("> \t").replace(">", "")).split())
         return k if len(k) >= 12 else ""
 
-    def _body(self, c, seen, fmt):
-        """本文。AI 用は、見出しの行と、すでに書き出した引用の行を省く（引用の重複は、1 回だけ）。"""
-        if c["missing"]:
-            return "（元の文書が、索引に見つかりません）"
-        lines, out, skipped = c["text"].split("\n"), [], False
-        for i, l in enumerate(lines):
-            if i == 0 and l.lstrip().startswith("#"):
+    def _lines(self, c, seen):
+        """本文の行（見出し・メールの先頭・署名より後・すでに書いた引用を除く）。"""
+        out = []
+        for i, l in enumerate(c["text"].split("\n")):
+            t = l.strip()
+            if (i == 0 and t.startswith("#")) or t.startswith("- **") or not t or _TABLE.match(t):
                 continue
+            if _SIGN.match(t) and not t.startswith(">") and out:
+                break                                                     # 署名より後は、読まない
             k = self._key(l)
-            if l.lstrip().startswith(">") and k and k in seen:
-                skipped = True
+            if t.startswith(">") and k and k in seen:
                 continue
             if k:
                 seen.add(k)
-            out.append(l)
-        body = "\n".join(out).strip("\n")
-        body = re.sub(r"\n{3,}", "\n\n", body)
-        if skipped:
-            body += "\n（引用のうち、すでに書いた文は省きました）"
-        return body
+            out.append(t.lstrip("> ").strip() if t.startswith(">") else t)
+        return out
 
-    def _format(self, c, body, fmt, n, masker):
+    @staticmethod
+    def _emph(text, words):
+        for w in sorted({w for w in words if len(w) >= 2}, key=len, reverse=True):
+            text = re.sub("(%s)" % re.escape(w), r"**\1**", text, flags=re.I) if "**" not in w else text
+        return text.replace("****", "")
+
+    def _excerpt(self, c, seen, limit):
+        """要点。語（検索した語）のある文を、前から順に抜き出す。語が無いとき・見つからないときは、先頭から。limit 文字まで。"""
+        lines = self._lines(c, seen)
+        units = [u for l in lines for u in re.findall(r"[^。！？!?]+[。！？!?]?", l) if u.strip()]
+        ws = [hs_text.normalize(w) for w in c["words"] if w]
+        hits = [u for u in units if ws and any(w in hs_text.normalize(u) for w in ws)] if ws else []
+        if ws and not hits:                                              # 語が、本文でなく、メールの先頭・添付の表にだけあるとき: その行を出す
+            for l in c["text"].split("\n"):
+                t = l.strip()
+                if (t.startswith("- **") or _TABLE.match(t)) and any(w in hs_text.normalize(t) for w in ws) and not set(t) <= set("|-: "):
+                    hits.append(re.sub(r"\s*\|\s*", "｜", t.strip("|").strip()) if t.startswith("|") else t.replace("**", ""))
+        chosen = hits or units
+        out, n = [], 0
+        for u in chosen:
+            u = u.strip()
+            if len(u) > 160:                                              # 長い文は、語のまわりだけ
+                k = min([x for x in (hs_text.normalize(u).find(w) for w in ws) if x >= 0] or [0])
+                u = ("…" if k > 60 else "") + u[max(0, k - 60):k + 100] + "…"
+            if out and limit is not None and n + len(u) > limit:
+                break
+            out.append(u); n += len(u)
+        more = len(chosen) > len(out)
+        return [self._emph(u, c["words"]) for u in out], more
+
+    def _format(self, c, n, fmt, mode, limit, seen, masker):
         date = (c["date"] or "")[:10]
-        if fmt == "ai":
-            who = masker.who(c["from"]) if c["from"] else ""
-            meta = "｜".join(x for x in (date, who, c["rel"] + ((" › " + c["heading"]) if c["heading"] and c["heading"] != c["title"] else "")) if x)
-            return "[%d] %s\n%s\n\n" % (n, c["title"], meta + "\n" + body)
-        head = c["title"] + (("　" + date) if date else "")
-        quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
-        src = "出典: %s%s" % (c["rel"], (" › " + c["heading"]) if c["heading"] and c["heading"] != c["title"] else "")
-        link = (" ・ <file:///%s>" % c["path"].replace("\\", "/").replace(" ", "%20")) if c["path"] else ""
-        note = ("\n\nメモ: " + c["note"]) if c["note"] else ""
-        return "### %s\n\n%s\n\n%s%s%s\n\n" % (head, quote, src, link, note)
+        where = c["rel"] + ((" › " + c["heading"]) if c["heading"] and c["heading"] != c["title"] else "")
+        link = "" if masker.on or not c["path"] else " ｜ file:///" + c["path"].replace("\\", "/").replace(" ", "%20")
+        if c["missing"]:
+            return "[%d] %s\n  （元の文書が、索引に見つかりません）\n\n" % (n, c["title"])
+        if fmt == "draft":
+            body = "\n".join(self._lines_draft(c, seen))
+            quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
+            note = ("\n\nメモ: " + c["note"]) if c["note"] else ""
+            return "### %s\n\n%s\n\n出典: %s%s%s\n\n" % (c["title"] + (("　" + date) if date else ""), quote, where, link.replace(" ｜ ", " ・ <", 1) + ">" if link else "", note)
+        who = masker.who(c["from"]) if c["from"] else ""
+        meta = "｜".join(x for x in (date, who) if x)
+        if mode == "list":
+            ex, more = self._excerpt(c, seen, 70)
+            return "[%d] %s｜%s｜%s%s\n" % (n, meta, c["title"], ex[0] if ex else "", ("\n    出典: " + where + link))
+        ex, more = self._excerpt(c, seen, limit if limit is not None else 10 ** 6)
+        body = "\n".join("  - " + u for u in ex) or "  - （本文なし）"
+        tail = "\n  - …（ほかの内容は、出典 [%d] で）" % n if more else ""
+        return "[%d] %s（%s）\n%s%s\n  出典: %s%s\n\n" % (n, c["title"], meta, body, tail, where, link)
+
+    def _lines_draft(self, c, seen):
+        """原稿用: 本文を、そのまま（見出しの行だけ除く）。"""
+        out = []
+        for i, l in enumerate(c["text"].split("\n")):
+            if i == 0 and l.lstrip().startswith("#"):
+                continue
+            out.append(l)
+        return [re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")]
+
+
+_SIGN = re.compile(r"^(?:--\s?|[―ー─━＝=＿_*＊]{5,}|Sent from my .*|-----Original Message-----)$")          # 署名の始まり（「---」は、メールの先頭と本文の仕切りなので、違う）
+_TABLE = re.compile(r"^\|.*\|$")
 
 
 class _Masker:
@@ -258,6 +328,10 @@ class _Masker:
             return sender
         key = re.sub(r"\s*[(<（].*$", "", sender).strip() or sender
         if key not in self.people:
+            self._n("差出人の名前")
+            n = len(_PATTERNS[0][1].findall(sender))
+            if n:
+                self._n("メールアドレス", n)
             self.people[key] = "差出人 " + _letter(len(self.people))
         return self.people[key]
 
