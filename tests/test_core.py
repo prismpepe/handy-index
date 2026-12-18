@@ -579,3 +579,13 @@ def test_メール以外も_題から年月を除いた名前が同じなら_系
     assert [d["title"] for d in idx.search("入金", coll="c", fold=False, place="管理 › 修繕")] == ["修繕計画"]
     assert len(idx.search("入金", coll="c", fold=False, place="管理 › 入出金")) == 3     # 場所は、その下すべて
     assert idx.places("c") == sorted(["管理", "管理 › 入出金", "管理 › 入出金 › 2025", "管理 › 修繕"])
+
+
+def test_原本へのリンクの行は_索引に入れない_パスの中の語で全文書が当たらない(tmp_path):
+    root = str(tmp_path / "v")
+    put(root, "a.md", "<!-- Handy Convert 出典\nsource: a.pdf\ntype: PDF\n-->\n# 請求\n\n原本: [a.pdf](<file:///F:/@資料/メール/a.pdf>)\n\n本文です。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    assert idx.search("メール", coll="c") == []                          # パスの中の語では、当たらない
+    d = idx.search("本文", coll="c")[0]
+    assert d["line"] >= 1 and idx.search("請求", coll="c")                  # 本文・題は、探せる（行番号は、変わらない）

@@ -45,9 +45,14 @@ def parse_notes(text):
     return notes
 
 
+_ORIG_LINK = re.compile(r"^原本: \[.*\]\(<file:///.*>\)\s*$")
+
+
 def strip_comments(text):
-    """HTML のコメントを、同じ行数の空行に置き換える（行番号を変えないため）。"""
-    return _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    """HTML のコメントと、Handy Convert が足した「原本: [名前](<file:///…>)」の行（パスの中の語で、全文書が当たらないように）を、
+    同じ行数の空行に置き換える（行番号を変えないため）。"""
+    text = _COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    return "\n".join("" if _ORIG_LINK.match(l) else l for l in text.split("\n"))
 
 
 def parse_mail(lines):
