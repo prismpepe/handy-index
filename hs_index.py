@@ -199,7 +199,7 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True):
+               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
@@ -275,10 +275,54 @@ class Index:
             order = "newest"                                  # 語が無い（すべて表示）ときは、関連の強さが無いので、新しい順
         if fold:
             results = self._fold_quotes(results)
+        self.last_threaded = 0
+        if thread:
+            results = self._thread(results)
         self.last_total = len(results)
         self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
         self._group(results, order, coll)
         return results[offset:offset + limit]
+
+    _RE_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|(re|fw|fwd)\s+)+", re.I)
+    THREAD_GAP_DAYS = 90
+
+    def _thread(self, results):
+        """メールを、やり取り（件名から Re:・Fwd: を除いたものが同じ。日付が 90 日以上離れたら別）ごとに 1 件にまとめる。
+        代表は、いちばん強く一致したメール（強さが同じなら、古いほう）。ほかは「thread」に、日付順に入れる（消さない）。"""
+        from datetime import datetime
+        groups = {}
+        for d in results:
+            if d["kind"] != "メール" or d["is_att_hint"] or not d["title"]:
+                continue
+            k = re.sub(r"\s+", "", self._RE_PREFIX.sub("", d["title"])).lower()
+            if k:
+                groups.setdefault(k, []).append(d)
+
+        def day(d):
+            try:
+                return datetime.fromisoformat((d["date"] or "")[:10]).toordinal()
+            except ValueError:
+                return None
+        gone = set()
+        for ds in groups.values():
+            if len(ds) < 2:
+                continue
+            ds.sort(key=lambda d: d["date"] or "")
+            chains, cur, prev = [], [], None
+            for d in ds:
+                n = day(d)
+                if cur and (n is None or prev is None or n - prev > self.THREAD_GAP_DAYS):
+                    chains.append(cur); cur = []
+                cur.append(d); prev = n
+            chains.append(cur)
+            for ch in chains:
+                if len(ch) < 2:
+                    continue
+                rep = min(ch, key=lambda d: (d["score"], d["date"] or ""))
+                rep["thread"] = [d for d in ch if d is not rep]
+                gone.update(id(d) for d in rep["thread"])
+        self.last_threaded = len(gone)
+        return [d for d in results if id(d) not in gone]
 
     @staticmethod
     def _fold_quotes(results):
