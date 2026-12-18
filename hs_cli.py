@@ -57,6 +57,8 @@ def _item(th, coll, d, words, detail):
           "source": th._url(cd["path"]) if cd["path"] else "", "points": pts}
     if d.get("quoted_in"):
         it["quoted_in"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["quoted_in"]]
+    if d.get("same_in"):
+        it["same_in"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["same_in"]]
     if d.get("thread"):
         it["thread"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["thread"]]
     return it
@@ -85,7 +87,7 @@ def run(idx, a):
     words = [] if (a.regex or not q) else hs_query.parse(q)[1]
     th = hs_theme.Themes(idx)
     return {"tool": "Handy Index", "query": q, "collection": coll, "total": idx.last_total, "offset": max(0, a.offset),
-            "count": len(results), "folded": getattr(idx, "last_folded", 0), "threaded": getattr(idx, "last_threaded", 0),
+            "count": len(results), "folded": getattr(idx, "last_folded", 0), "versions": getattr(idx, "last_versions", 0), "threaded": getattr(idx, "last_threaded", 0),
             "results": [_item(th, coll, d, words, DETAIL[a.detail]) for d in results]}, 0
 
 

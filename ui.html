@@ -65,6 +65,7 @@ details.notes .note { padding-left: 0; }
 .item .fold { margin-top: 3px; }
 .item .fold a { display: inline-block; color: var(--accent); font-weight: 600; text-decoration: none; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .item .foldlist { margin: 2px 0 0 14px; }
+.muted { color: var(--muted); }
 .item .sub { padding: 3px 6px; font-size: 13px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; }
 .item .sub.sel, .item .sub:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
@@ -107,7 +108,7 @@ progress { flex: 1; }
   <label title="メール・単体で変換した文書など、添付ではないもの"><input type="checkbox" id="fMain" checked> 元文書</label>
   <label title="メールの添付ファイル・zip の中のファイルを、Markdown にした文書"><input type="checkbox" id="fAtt" checked> 添付文書</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
-  <label title="メールの引用（「>」の行）で、同じ文が別のメールにもあるとき、引用のほうを一覧にたたんで、元のメールの下に「ほか N 通に引用」と出します（文書は消えません）"><input type="checkbox" id="fFold" checked> 内容でまとめる（引用の重複）</label>
+  <label title="同じ内容を、1 件にまとめます（文書は消えません）。メールの引用（「>」の行）が、別のメールにもあるとき: 元のメールの下に「ほか N 通に引用」。メール以外の文書で、一致した行が同じ別の版があるとき: いちばん新しい版の下に「ほか N 版に同じ記述」"><input type="checkbox" id="fFold" checked> 内容でまとめる（引用・版違いの重複）</label>
   <label title="同じ件名（Re:・Fwd: を除く。日付が 90 日以上離れたものは別）のメールを、やり取りごとに 1 件にまとめます。代表は、いちばん強く一致したメールです。ほかのメールは、その下に日付順に開けます（消えません）"><input type="checkbox" id="fThread" checked> 件名でまとめる（やり取り）</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
@@ -210,8 +211,8 @@ function itemHtml(x, i) {
 function quotedHtml(x, i) {                                  // 「このやり取り N 通」「ほか N 通に引用」（たたんでいる）
   const box = (list, g, label, badge) => !list || !list.length ? '' :
     `<div class="m fold"><a href="#" class="foldbtn" data-i="${i}">▸ ${label.replace('N', list.length)}（クリックで開く）</a></div><div class="foldlist" hidden>` +
-    list.map((y, k) => `<div class="sub" data-i="${i}" data-g="${g}" data-k="${k}"><span class="badge">${badge}</span>${esc(y.title)}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}${y.quoted_in && y.quoted_in.length ? '　（ほか ' + y.quoted_in.length + ' 通に引用）' : ''}</div>`).join('') + '</div>';
-  return box(x.thread, 't', 'このやり取りの、ほかのメール N 通', 'やり取り') + box(x.quoted_in, 'q', 'ほか N 通に引用', '引用');
+    list.map((y, k) => `<div class="sub" data-i="${i}" data-g="${g}" data-k="${k}"><span class="badge">${badge}</span>${esc(y.title)}${g === 'v' ? '　<span class="muted">' + esc(y.rel) + '</span>' : ''}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}${y.quoted_in && y.quoted_in.length ? '　（ほか ' + y.quoted_in.length + ' 通に引用）' : ''}</div>`).join('') + '</div>';
+  return box(x.thread, 't', 'このやり取りの、ほかのメール N 通', 'やり取り') + box(x.quoted_in, 'q', 'ほか N 通に引用', '引用') + box(x.same_in, 'v', 'ほか N 版に同じ記述', '同じ記述');
 }
 function showMore() {                                       // 一覧の終わりに、続きを出すボタンを置く
   const old = $('moreBox'); if (old) old.remove();
@@ -239,7 +240,7 @@ async function doSearch(more) {
     return;
   }
   excluded.clear(); last = r; last.regex = p.regex; last.case = p.case; words = r.words;
-  setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : ''));
+  setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : '') + (r.versions ? `（版違いの同じ記述 ${r.versions} 件も、まとめています）` : ''));
   $('items').innerHTML = r.results.map((x, i) => itemHtml(x, i)).join('');
   showMore(); bulkCount();
   $('detail').innerHTML = '';
@@ -268,7 +269,7 @@ async function select(i, k, g) {
   selIdx = i; const tok = ++selTok;
   document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i && k == null; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
   document.querySelectorAll('.sub').forEach(e => e.classList.toggle('sel', k != null && +e.dataset.i === i && +e.dataset.k === k && e.dataset.g === g));
-  cur = k != null ? last.results[i][g === 't' ? 'thread' : 'quoted_in'][k] : last.results[i];
+  cur = k != null ? last.results[i][g === 't' ? 'thread' : g === 'v' ? 'same_in' : 'quoted_in'][k] : last.results[i];
   const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '', !!last.case);
   if (tok !== selTok) return;                      // キーを押し続けて先へ進んだときは、古い結果で画面を戻さない
   if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }

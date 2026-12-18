@@ -280,6 +280,7 @@ class Index:
             results = self._thread(results)
         self.last_total = len(results)
         self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
+        self.last_versions = sum(len(d.get("same_in", ())) for d in results)
         self._group(results, order, coll)
         return results[offset:offset + limit]
 
@@ -326,7 +327,8 @@ class Index:
 
     @staticmethod
     def _fold_quotes(results):
-        """メールの引用の重複をまとめる。一致した行が「> 」の引用で、同じ行が別のメールにもあるとき、引用のほうは、代表（引用でない元のメール。
+        """メールの引用の重複と、メール以外の文書の版違い（一致した行が同じ）の重複をまとめる。引用のほうは下の説明のとおり。版違いは、いちばん新しい版を代表にして、ほかを「same_in」に入れる。
+        メールの引用の重複をまとめる。一致した行が「> 」の引用で、同じ行が別のメールにもあるとき、引用のほうは、代表（引用でない元のメール。
         無ければいちばん古いメール）の「quoted_in」に入れ、一覧からは外す（文書は消さない。画面で、開いて見られる）。"""
         groups = {}
         for d in results:
@@ -341,10 +343,24 @@ class Index:
                 if d is not rep and d["quoted"]:
                     rep.setdefault("quoted_in", []).append(d)
                     folded.add(id(d))
+        # 版違いの重複: メール以外の文書で、一致した行が同じものを、いちばん新しい版の下にまとめる（引用のものは、上で処理済み）
+        vgroups = {}
+        for d in results:
+            if id(d) not in folded and d["key"] and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール":
+                vgroups.setdefault(d["key"], []).append(d)
+        for ds in vgroups.values():
+            if len(ds) < 2:
+                continue
+            rep = max(ds, key=lambda d: (d["date"] or "", d["rel"]))
+            for d in ds:
+                if d is not rep:
+                    rep.setdefault("same_in", []).append(d)
+                    folded.add(id(d))
         out = [d for d in results if id(d) not in folded]
         for d in out:
-            if "quoted_in" in d:
-                d["quoted_in"].sort(key=lambda x: x["date"] or "")
+            for k in ("quoted_in", "same_in"):
+                if k in d:
+                    d[k].sort(key=lambda x: x["date"] or "", reverse=(k == "same_in"))
         return out
 
     @staticmethod

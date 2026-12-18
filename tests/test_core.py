@@ -455,3 +455,36 @@ def test_やり取りでまとめる_件名のRe_Fwdを除く_日付が離れた
     assert len(big) == 1 and len(big[0]["thread"]) == 2 and {d["rel"] for d in big[0]["thread"]} | {big[0]["rel"]} == {"a.md", "b.md", "c.md"}
     assert [d["date"] for d in big[0]["thread"]] == sorted(d["date"] for d in big[0]["thread"])       # 日付順
     assert len(idx.search("排水管", limit=100, thread=False)) == 5                                    # まとめない設定なら、全部
+
+
+def _版(tmp_path, files):
+    root = str(tmp_path / "v")
+    for name, body in files.items():
+        put(root, name, body)
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    return idx, root
+
+
+SAME = "ダークモードは、設定の「表示」から、いつでも切り替えられます。"
+
+
+def test_版違いの同じ記述は_最新の版の下にまとまり_違う記述は残る(tmp_path):
+    idx, root = _版(tmp_path, {"説明 v1.md": "# 説明\n\n%s\n" % SAME, "説明 v2.md": "# 説明\n\n%s\n" % SAME,
+                              "説明 v3.md": "# 説明\n\n%s\n" % SAME, "別記.md": "# 別記\n\nダークモードの色は、設定で変えられるように、あとから変わりました。\n"})
+    for rel, day in (("説明 v1.md", 1), ("説明 v2.md", 2), ("説明 v3.md", 3), ("別記.md", 4)):
+        os.utime(os.path.join(root, rel), (1700000000 + day * 86400, 1700000000 + day * 86400))
+    idx.update("c")
+    r = idx.search("ダークモード", coll="c", fold=True)
+    rels = sorted(d["rel"] for d in r)
+    assert rels == ["別記.md", "説明 v3.md"] and idx.last_total == 2                  # 最新の版が代表。記述が違う別記は、まとめない
+    rep = next(d for d in r if d["rel"] == "説明 v3.md")
+    assert [x["rel"] for x in rep["same_in"]] == ["説明 v2.md", "説明 v1.md"] and idx.last_versions == 2   # 新しい順
+    assert len(idx.search("ダークモード", coll="c", fold=False)) == 4                  # チェックを外せば、そのまま
+
+
+def test_版違いのまとめは_メールと添付と短い鍵には働かない(tmp_path):
+    mail = "# 件名\n\n- **差出人**: A\n- **日時**: 2026-01-01 10:00:00+09:00\n\n%s\n"
+    idx, _ = _版(tmp_path, {"a.md": mail % SAME, "b.md": mail % SAME.replace("ダーク", "ダーク"), "短1.md": "# 短\n\nダーク\n", "短2.md": "# 短\n\nダーク\n"})
+    assert len(idx.search("ダークモード", coll="c", fold=True)) == 2                    # メールは、そのまま（引用でない同文も、まとめない）
+    assert len(idx.search("ダーク", coll="c", fold=True)) == 4                          # 短い行は、まとめない

@@ -16,6 +16,7 @@ from test_core import MAIL, PDFMD
 put('理事会案内.md', MAIL); put('理事会案内_attachments/議案.pdf.md', PDFMD); put('理事会案内_attachments/議案.pdf', 'x')
 put('メモ.md', '# 雑記\n\nゴミ出しのルールを決める。\n')
 put('洗浄の案内.md', '# 洗浄の案内\n\n排水管の洗浄は来月の十日に実施する予定です\n')
+for _v in (1, 2, 3): put('操作説明 v%d.md' % _v, '# 操作説明\n\n夜間照明は、設定の「照明」から、時刻を決めて自動で切り替えられます。\n')
 for _i in range(3): put('洗浄の返信%d.md' % _i, '# Re 洗浄\n\n了解です。\n\n> 排水管の洗浄は来月の十日に実施する予定です\n')
 
 api = handy_search.Api()
@@ -42,7 +43,7 @@ def run():
     js("renderColls()"); time.sleep(0.5)
     check('対象の一覧に出る', js("document.querySelectorAll('#collList .coll').length >= 1"), True)
     js("document.querySelector('[data-act=upd]').click()")
-    check('索引ができる', waitfor("document.querySelector('#collList').textContent.includes('7 件を索引済み')"), True)
+    check('索引ができる', waitfor("document.querySelector('#collList').textContent.includes('10 件を索引済み')"), True)
     js("document.getElementById('cClose').click()"); time.sleep(0.5)
     js("document.getElementById('q').value='修繕積立金'; document.getElementById('btnGo').click()"); time.sleep(1.2)
     check('検索結果が出る（メールと PDF の 2 件）', js("document.querySelectorAll('.item').length"), 2)
@@ -161,6 +162,18 @@ def run():
     finally:
         subprocess.Popen, os.startfile = orig, orig_sf
     check('Viewer の起動引数に --line と --find が付く（見つからなければ関連づけ）', (r.get('via') == '関連づけ' and launched[0][0] == 'startfile') or ('--line' in launched[0] and '--find' in launched[0]), True)
+    # 版違いの重複: 同じ記述の 3 版が、1 件にまとまり、「ほか 2 版」が出る
+    for _v, _t in ((1, 1700000000), (2, 1700086400), (3, 1700172800)): os.utime(os.path.join(root, '操作説明 v%d.md' % _v), (_t, _t))
+    api.idx.update('管理組合')
+    js("document.getElementById('q').value='夜間照明'; document.getElementById('btnGo').click()"); time.sleep(1.2)
+    check('版違いの同じ記述は、1 件にまとまる（最新の版が代表）', js("[...document.querySelectorAll('.item')].map(e => e.textContent.includes('操作説明 v3') || e.querySelector('.m')?.textContent.includes('v3.md'))"), [True])
+    check('「ほか 2 版に同じ記述」が出る', js("document.querySelector('.foldbtn')?.textContent.includes('ほか 2 版に同じ記述')"), True)
+    js("document.querySelector('.foldbtn').click()"); time.sleep(0.3)
+    check('開くと、古い版が新しい順に並ぶ', js("[...document.querySelectorAll('.foldlist .sub')].map(e => /v(\\d)/.exec(e.textContent)[1]).join('')"), '21')
+    check('概要に、版違いの件数が出る', js("document.getElementById('summary').textContent.includes('版違いの同じ記述 2 件')"), True)
+    js("document.getElementById('fFold').click()"); time.sleep(1.2)
+    check('チェックを外すと、3 件とも並ぶ', js("document.querySelectorAll('.item').length"), 3)
+    js("document.getElementById('fFold').click()"); time.sleep(0.8)
     print('RESULT', sum(results), '/', len(results), flush=True)
     os._exit(0)
 
