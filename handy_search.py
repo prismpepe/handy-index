@@ -247,14 +247,18 @@ class Api:
         return dict(self._upd)
 
     # ---- 検索 ----
+    def _run_search(self, p, limit=200, offset=0):
+        return self.idx.search(
+            str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
+            date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
+            scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
+            folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=limit, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=offset,
+            fold=p.get("fold") is not False, thread=bool(p.get("thread")))
+
     def search(self, params):
         p = params if isinstance(params, dict) else {}
         try:
-            results = self.idx.search(
-                str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
-                date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
-                scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
-                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=max(0, int(p.get("offset") or 0)), fold=p.get("fold") is not False, thread=bool(p.get("thread")))
+            results = self._run_search(p, 200, max(0, int(p.get("offset") or 0)))
         except hs_query.QueryError as e:
             return {"error": str(e)}
         except Exception as e:
@@ -262,6 +266,31 @@ class Api:
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
         return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "folded": getattr(self.idx, "last_folded", 0), "threaded": getattr(self.idx, "last_threaded", 0)}
+
+    def theme_add_search(self, coll, theme, category, params, excluded=None, with_thread=True):
+        """いまの検索の結果すべて（画面に出ていない分も）を、テーマに足す。外したもの（excluded: 文書の id）は除く。
+        やり取りでまとめた代表の下のメール（with_thread）も、足す。引用の重複でたたんだメールは、足さない（同じ文なので）。"""
+        p = dict(params) if isinstance(params, dict) else {}
+        p["coll"] = coll
+        try:
+            results = self._run_search(p, 1000000, 0)
+        except hs_query.QueryError as e:
+            return {"error": str(e)}
+        ex = {int(x) for x in (excluded or [])}
+        rows, seen = [], set()
+        for d in results:
+            for x in [d] + (d.get("thread") or [] if with_thread else []):
+                if x["doc_id"] in ex or x["doc_id"] in seen:
+                    continue
+                seen.add(x["doc_id"])
+                rows.append((x["rel"], x["line"], x["heading"] or ""))
+        if not rows:
+            return {"error": "足す文書がありません。"}
+        try:
+            added, dup = self.th.add_clips(coll, theme, category, rows)
+        except ValueError as e:
+            return {"error": str(e)}
+        return {"added": added, "dup": dup, "note": "「%s」に %d か所を足しました%s。" % (theme, added, "（%d か所は、もう入っていました）" % dup if dup else "")}
 
     _IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
     _IMG_MD = None
@@ -363,14 +392,14 @@ class Api:
         self.th.delete_theme(int(theme_id))
         return {}
 
-    def theme_export(self, coll, scope, fmt, size, mask):
+    def theme_export(self, coll, scope, fmt, size, mask, clip="800", split=True):
         """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この用途の設定として覚える。"""
         scope = scope if isinstance(scope, dict) else {}
         mask = mask if isinstance(mask, dict) else {}
         words = [(w[0], w[1]) for w in (mask.get("words") or []) if isinstance(w, (list, tuple)) and len(w) == 2]
         self.th.set_mask(coll, bool(mask.get("on")), words)
         try:
-            return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "8000"), self.th.get_mask(coll))
+            return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "16000"), self.th.get_mask(coll), str(clip or "800"), bool(split))
         except Exception as e:
             applog.log("書き出しに失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "書き出せませんでした（%s: %s）" % (type(e).__name__, e)}

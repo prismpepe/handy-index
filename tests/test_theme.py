@@ -60,7 +60,7 @@ def test_AI用の書き出し_引用の重複は1回だけ_上限で切って件
     # 上限を極端に小さくして、切り捨てを確かめる
     old = dict(hs_theme.SIZES); hs_theme.SIZES["4000"] = 300
     try:
-        cut = th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []})
+        cut = th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []}, split=False)
     finally:
         hs_theme.SIZES.update(old)
     assert cut["omitted"] >= 1 and "ほか %d 件は、文字数の上限のため、入っていません" % cut["omitted"] in cut["text"]
@@ -95,3 +95,31 @@ def test_用途ごとの伏せ字の設定を覚える(tmp_path):
     assert th.get_mask("c") == {"on": False, "words": []}
     th.set_mask("c", True, [["山田", "Aさん"], ["", "x"]])
     assert th.get_mask("c") == {"on": True, "words": [["山田", "Aさん"]]}
+
+
+def test_AI用の書き出し_入りきらない分は_捨てずにパートに分ける_1か所の長さも選べる(tmp_path):
+    root = str(tmp_path / "d")
+    for i in range(6):
+        put(root, "m%d.md" % i, "# 件名%d\n\n- **差出人**: A\n- **日時**: 2026-01-0%d 10:00:00+09:00\n\n%s\n" % (i, i + 1, ("段落%dの文です。" % i) * 60))
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    for i in range(6):
+        th.add_clip("c", "t", "", "m%d.md" % i, 1)
+    nomask = {"on": False, "words": []}
+    old = dict(hs_theme.SIZES); hs_theme.SIZES["4000"] = 1500
+    try:
+        r = th.export("c", {"coll": True}, "ai", "4000", mask=nomask, clip="800", split=True)
+    finally:
+        hs_theme.SIZES.update(old)
+    assert len(r["parts"]) > 1 and r["count"] == 6 and r["omitted"] == 0                         # 全部が、どれかのパートに入る
+    assert all("件名%d" % i in "".join(r["parts"]) for i in range(6))
+    assert "（パート 1 / %d）" % len(r["parts"]) in r["parts"][0] and "## t" in r["parts"][1]       # 続きのパートにも、テーマの見出しが付く
+    short = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="300")
+    full = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="none")
+    assert len(short["text"]) < len(full["text"]) and "出典の文書で" in short["text"] and len(short["parts"]) == 1
+
+
+def test_まとめて足す(tmp_path):
+    idx, th = setup(tmp_path)
+    assert th.add_clips("c", "t", "", [("元.md", 1, ""), ("返信.md", 1, ""), ("元.md", 1, "")]) == (2, 1)

@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS clips (id INTEGER PRIMARY KEY, theme_id INTEGER NOT N
 CREATE INDEX IF NOT EXISTS clips_theme ON clips (theme_id);
 """
 
-SIZES = {"4000": 4000, "8000": 8000, "16000": 16000, "none": None}
+SIZES = {"4000": 4000, "8000": 8000, "16000": 16000, "32000": 32000, "64000": 64000, "none": None}
+CLIP_CHARS = {"300": 300, "800": 800, "1500": 1500, "none": None}          # AI 用: 1 か所あたりの、本文の長さの上限
 
 # ---- 個人情報の伏せ字（パターンで見つかるものだけ。名前は、登録した語だけ） ----
 _PATTERNS = [
@@ -64,6 +65,15 @@ class Themes:
                                   (tid, rel, heading, int(line or 1), note, now))
         return tid, cur.rowcount > 0
 
+    def add_clips(self, coll, theme, category, rows):
+        """まとめて足す。rows: [(rel, line, heading)]。(足した数, もう入っていた数) を返す。"""
+        added = dup = 0
+        for rel, line, heading in rows:
+            _, ok = self.add_clip(coll, theme, category, rel, line, heading)
+            added += ok
+            dup += not ok
+        return added, dup
+
     def remove_clip(self, clip_id):
         with self.db:
             self.db.execute("DELETE FROM clips WHERE id=?", (clip_id,))
@@ -97,39 +107,52 @@ class Themes:
             self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", ("mask:" + coll, json.dumps({"on": bool(on), "words": words}, ensure_ascii=False)))
 
     # ---- 書き出し ----
-    def export(self, coll, scope, fmt="ai", size="8000", mask=None):
+    def export(self, coll, scope, fmt="ai", size="16000", mask=None, clip="800", split=True):
         """scope: {"theme": id} | {"category": 名前} | {"coll": True}。fmt: "ai"（小さい LLM に渡す、短い形）か "draft"（原稿用）。
-        size: "4000" "8000" "16000" "none"（AI 用の、文字数の上限）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、用途の設定）。
-        {"text", "report": {...}, "omitted": 入らなかった切り取りの数, "count": 入れた数} を返す。"""
+        size: "4000" … "64000" "none"（AI 用の、1 つにまとめる文字数の上限）。clip: AI 用の、1 か所あたりの本文の長さ（"300" "800" "1500" "none"）。
+        split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、用途の設定）。
+        {"text"（先頭のパート）, "parts": [文…], "report": {...}, "omitted": 入らなかった数, "count": 入れた数} を返す。"""
         mask = mask if mask is not None else self.get_mask(coll)
         masker = _Masker(mask.get("on"), mask.get("words") or [])
         themes = self._scoped(coll, scope)
-        cap = SIZES.get(str(size), 8000) if fmt == "ai" else None
-        blocks, omitted, count, used = [], 0, 0, 0
+        cap = SIZES.get(str(size), 16000) if fmt == "ai" else None
+        limit = CLIP_CHARS.get(str(clip), 800) if fmt == "ai" else None
         seen = set()                               # 書き出した行（引用の重複を、1 回だけにする）
         head = self._head(coll, scope, themes, fmt)
-        used = len(head)
+        entries = []                               # (テーマの見出し, 1 か所の文)。あとで、上限ごとに、パートに詰める
         for t in themes:
-            t_blocks = []
             clips = [self._clip_data(coll, c) for c in self.db.execute("SELECT * FROM clips WHERE theme_id=?", (t["id"],)).fetchall()]
             clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
+            th = self._theme_head(t, fmt)
+            if not clips:
+                entries.append((th, ""))
             for n, c in enumerate(clips, 1):
-                body = self._body(c, seen, fmt)
-                text = masker.apply(self._format(c, body, fmt, n, masker), True)
-                if cap is not None and used + len(text) > cap:
-                    if count == 0 and not t_blocks:                                   # 1 件目が、上限を超えるときは、切り詰めて入れる
-                        text = text[:max(200, cap - used - 60)] + "\n…（長いので、ここまで）\n"
-                    else:
-                        omitted += 1
-                        continue
-                t_blocks.append(text); used += len(text); count += 1
-            if t_blocks or not clips:
-                blocks.append(self._theme_head(t, fmt) + "".join(t_blocks))
-        text = head + "\n".join(blocks)
-        if omitted:
-            text += "\n（ほか %d 件は、文字数の上限のため、入っていません）\n" % omitted
+                body = self._cut(self._body(c, seen, fmt), limit)
+                entries.append((th, masker.apply(self._format(c, body, fmt, n, masker), True)))
+        parts, cur, cur_th, used, count, omitted = [], [], None, len(head), 0, 0
+        for th, text in entries:
+            add = (th if th != cur_th else "") + text
+            if cap is not None and cur and used + len(add) > cap:
+                if not split:
+                    omitted += 1
+                    continue
+                parts.append(cur); cur, cur_th, used = [], None, len(head)
+                add = th + text
+            if cap is not None and not cur and len(head) + len(add) > cap:          # 1 か所だけで、上限を超えるときは、切り詰める
+                add = add[:max(200, cap - len(head) - 40)] + "\n…（長いので、ここまで）\n"
+            cur.append(add); cur_th = th; used += len(add); count += bool(text)
+        if cur or not parts:
+            parts.append(cur)
+        n = len(parts)
+        texts = []
+        for i, blocks in enumerate(parts, 1):
+            tx = head + ("（パート %d / %d）\n\n" % (i, n) if n > 1 else "") + "".join(blocks)
+            if omitted and i == n:
+                tx += "\n（ほか %d 件は、文字数の上限のため、入っていません）\n" % omitted
+            texts.append(tx)
+        text = texts[0]
         report = masker.report()
-        return {"text": text, "count": count, "omitted": omitted, "report": report,
+        return {"text": text, "parts": texts, "count": count, "omitted": omitted, "report": report,
                 "warning": ("名前など、パターンで見つけられないものは、伏せていません。登録した語だけを、置き換えています。" if mask.get("on") else "")}
 
     # ---- 内部 ----
@@ -164,6 +187,18 @@ class Themes:
         return {"rel": c["rel"], "line": c["line"], "heading": c["heading"] or "", "note": c["note"] or "", "missing": d is None,
                 "title": d["title"] if d else c["rel"], "date": (d["date"] if d else "") or "", "from": (d["mail_from"] if d else "") or "",
                 "kind": d["kind"] if d else "", "path": d["path"] if d else "", "text": sec["text"] if sec else ""}
+
+    @staticmethod
+    def _cut(body, limit):
+        """1 か所の本文を、limit 文字までにする（行の切れ目で）。"""
+        if limit is None or len(body) <= limit:
+            return body
+        out, n = [], 0
+        for l in body.split("\n"):
+            if n + len(l) > limit and out:
+                break
+            out.append(l[:limit]); n += len(l) + 1
+        return "\n".join(out).rstrip() + "\n…（以下は、出典の文書で）"
 
     @staticmethod
     def _key(line):

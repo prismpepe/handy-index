@@ -37,6 +37,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 #dlgAdd .row, #dlgTheme .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#bulk { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--border); }
 details.thm { margin: 6px 0; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; }
 details.thm summary { cursor: pointer; }
 details.thm .sub { margin: 4px 0 4px 14px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); padding: 3px 8px; font-size: 13px; }
@@ -93,7 +94,9 @@ progress { flex: 1; }
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
 <div id="main">
-  <div id="list"><div id="summary">　</div><div id="items"></div>
+  <div id="list"><div id="summary">　</div>
+    <div id="bulk" hidden><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><button class="primary" id="bkAdd">選んだ検索結果を、まとめに追加...</button><span id="bkCount" class="roots"></span></div>
+    <div id="items"></div>
     <div id="welcome"><h2>はじめに</h2>
       <ol><li>右上の「検索の対象・索引...」で、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
       <li>「索引を作る」を押します（数十秒。次からは、変わったものだけを読み直します）。</li>
@@ -110,6 +113,7 @@ progress { flex: 1; }
   <div class="src" id="addWhat"></div>
   <div class="row" style="margin:8px 0"><label>テーマ <select id="addSel"></select></label></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addName" placeholder="新しいテーマの名前（例: 排水管の洗浄）" style="flex:1"><input type="text" id="addCat" placeholder="カテゴリー（省略できます）" size="18" list="catList"><datalist id="catList"></datalist></div>
+  <div id="addThreadBox" hidden class="row" style="margin:8px 0"><label title="「件名でまとめる」で、代表の下にたたんだメールも、足します（引用の重複でたたんだメールは、同じ文なので、足しません）"><input type="checkbox" id="addThread" checked> やり取りの、ほかのメールも足す</label></div>
   <div id="addMsg" class="roots"></div>
   <div style="text-align:right"><button class="primary" id="addGo">追加</button> <button id="addClose">閉じる</button></div></dialog>
 <dialog id="dlgTheme" style="width:900px"><h3 style="margin-top:0">まとめ <span class="src" id="thColl"></span></h3>
@@ -119,14 +123,16 @@ progress { flex: 1; }
     <div class="row" style="margin:6px 0">
       <label>範囲 <select id="exScope"></select></label>
       <label>形式 <select id="exFmt"><option value="ai">AI 用（短く、出典つき）</option><option value="draft">原稿用（引用と出典リンク）</option></select></label>
-      <label id="exSizeBox">文字数の上限 <select id="exSize"><option value="4000">4,000</option><option value="8000" selected>8,000</option><option value="16000">16,000</option><option value="none">なし</option></select></label></div>
+      <label id="exSizeBox">1 つの文書の上限 <select id="exSize"><option value="4000">4,000 文字</option><option value="8000">8,000</option><option value="16000" selected>16,000</option><option value="32000">32,000</option><option value="64000">64,000</option><option value="none">なし</option></select></label>
+      <label id="exClipBox" title="1 か所ごとの本文の長さ。短くすると、同じ上限に、たくさんの件数が入ります">1 か所の長さ <select id="exClip"><option value="300">短く（300 文字）</option><option value="800" selected>ふつう（800 文字）</option><option value="1500">長め（1,500 文字）</option><option value="none">全文</option></select></label>
+      <label id="exSplitBox" title="上限に入りきらないとき、捨てずに、「パート 1 / 3」のように分けて出します"><input type="checkbox" id="exSplit" checked> 入りきらないときは、分けて出す</label></div>
     <div class="row" style="margin:6px 0"><label title="メールアドレス・電話番号・郵便番号・長い ID の URL・メールの差出人と宛先を伏せます。名前は、下に登録した語だけを置き換えます。この用途の設定として覚えます"><input type="checkbox" id="exMask"> 個人情報を伏せる</label></div>
     <div id="exWordsBox" hidden><div class="src">伏せたい語を、1 行に 1 つ、「語=代わりの言葉」で（例: 山田太郎=Aさん）。名前は、ここに登録したものだけを置き換えます。</div>
       <textarea id="exWords" rows="3" style="width:100%"></textarea></div>
     <div class="row" style="margin:6px 0"><button class="primary" id="exGo">書き出す</button><span id="exMsg" class="roots"></span></div>
     <div id="exReport" class="note" hidden></div>
     <textarea id="exText" rows="12" style="width:100%" hidden readonly></textarea>
-    <div class="row" id="exBtns" hidden style="margin:6px 0"><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button></div></div>
+    <div class="row" id="exBtns" hidden style="margin:6px 0"><label id="exPartBox" hidden>パート <select id="exPartSel"></select></label><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button></div></div>
   <div style="text-align:right;margin-top:8px"><button id="thClose">閉じる</button></div></dialog>
 <dialog id="dlgAbout"><h3 style="margin-top:0">__APP_NAME__ v__APP_VERSION__</h3>
   <p>Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索します。通信はしません。</p>
@@ -157,7 +163,7 @@ async function refreshState() {
 }
 const PAGE = 200;
 function itemHtml(x, i) {
-  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t">${esc(x.title)}</div>
+  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
@@ -193,10 +199,10 @@ async function doSearch(more) {
     showMore();
     return;
   }
-  last = r; last.regex = p.regex; last.case = p.case; words = r.words;
+  excluded.clear(); last = r; last.regex = p.regex; last.case = p.case; words = r.words;
   setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : ''));
   $('items').innerHTML = r.results.map((x, i) => itemHtml(x, i)).join('');
-  showMore();
+  showMore(); bulkCount();
   $('detail').innerHTML = '';
   if (r.results.length) select(0);
 }
@@ -208,6 +214,7 @@ function snippetHtml(s) {
   return h;
 }
 let selIdx = -1, selTok = 0;
+const excluded = new Set();                              // 一括でまとめに追加するとき、外した文書
 function imagesHtml(im) {
   if (!im || !im.items.length) return '';
   const part = (kind, title) => {
@@ -249,8 +256,13 @@ $('items').addEventListener('click', e => {
   const fb = e.target.closest('.foldbtn');
   if (fb) { e.preventDefault(); const l = fb.closest('.fold').nextElementSibling; l.hidden = !l.hidden; fb.textContent = fb.textContent.replace(/[▸▾]/, l.hidden ? '▸' : '▾').replace(/（クリック.*）/, l.hidden ? '（クリックで開く）' : '（クリックで閉じる）'); return; }
   const sb = e.target.closest('.sub'); if (sb) { select(+sb.dataset.i, +sb.dataset.k, sb.dataset.g); return; }
+  if (e.target.classList.contains('pick')) return;
   const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
 });
+function bulkCount() { if (!last) return 0; const n = last.total - excluded.size; $('bkCount').textContent = `${n} 件（検索結果のうち、外した ${excluded.size} 件を除く）`; $('bulk').hidden = !last.total; return n; }
+$('items').addEventListener('change', e => { if (!e.target.classList.contains('pick')) return; const id = +e.target.dataset.doc; if (e.target.checked) excluded.delete(id); else excluded.add(id); bulkCount(); });
+$('bkAll').onclick = () => { excluded.clear(); document.querySelectorAll('.pick').forEach(c => c.checked = true); bulkCount(); };
+$('bkNone').onclick = () => { last.results.forEach(x => excluded.add(x.doc_id)); document.querySelectorAll('.pick').forEach(c => c.checked = false); bulkCount(); };
 // ↑↓ キー: 一覧のスクロールではなく、前後の文書を選ぶ（Home / End は先頭・末尾）
 document.addEventListener('keydown', e => {
   if (!last || !last.results.length || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -326,18 +338,20 @@ $('appList').addEventListener('click', async e => {
   renderApps();
 });
 // ---- まとめ ----
-let thData = null;
+let thData = null, exParts = [];
 async function loadThemes() { const c = $('fColl').value; thData = await api.theme_list(c); return thData; }
-async function openAdd(x, d) {
+async function openAdd(x, d, bulk) {
   const c = $('fColl').value; await loadThemes();
-  $('addWhat').textContent = `${d.title}　› ${d.heading || '（先頭）'}（${d.line} 行目から）　＝ 用途「${c}」`;
+  $('addWhat').textContent = bulk ? `いまの検索の結果すべて（${bulkCount()} 件。外したものは除く。画面に出ていない分も含む）＝ 用途「${c}」` : `${d.title}　› ${d.heading || '（先頭）'}（${d.line} 行目から）　＝ 用途「${c}」`;
+  $('addThreadBox').hidden = !bulk;
   $('addSel').innerHTML = '<option value="">（新しいテーマを作る）</option>' + thData.themes.map(t => `<option value="${t.id}">${esc((t.category ? t.category + ' › ' : '') + t.name)}（${t.clips.length}）</option>`).join('');
   $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
   $('addName').value = ''; $('addCat').value = ''; $('addName').disabled = $('addCat').disabled = false; $('addMsg').textContent = '';
   $('addSel').onchange = () => { const t = thData.themes.find(t => String(t.id) === $('addSel').value); $('addName').value = t ? t.name : ''; $('addCat').value = t ? t.category : ''; $('addName').disabled = $('addCat').disabled = !!t; };
-  $('addGo').onclick = async () => { const r = await api.theme_add(c, $('addName').value, $('addCat').value, x.doc_id, d.line); $('addMsg').textContent = r.error || r.note; if (!r.error) { await loadThemes(); $('addSel').innerHTML = '<option value="">（新しいテーマを作る）</option>' + thData.themes.map(t => `<option value="${t.id}">${esc((t.category ? t.category + ' › ' : '') + t.name)}（${t.clips.length}）</option>`).join(''); } };
+  $('addGo').onclick = async () => { const r = bulk ? await api.theme_add_search(c, $('addName').value, $('addCat').value, params(), [...excluded], $('addThread').checked) : await api.theme_add(c, $('addName').value, $('addCat').value, x.doc_id, d.line); $('addMsg').textContent = r.error || r.note; if (!r.error) { await loadThemes(); $('addSel').innerHTML = '<option value="">（新しいテーマを作る）</option>' + thData.themes.map(t => `<option value="${t.id}">${esc((t.category ? t.category + ' › ' : '') + t.name)}（${t.clips.length}）</option>`).join(''); } };
   $('dlgAdd').showModal();
 }
+$('bkAdd').onclick = () => { if (bulkCount() < 1) { setSummary('追加する検索結果がありません。', true); return; } openAdd(null, null, true); };
 $('addClose').onclick = () => $('dlgAdd').close();
 function exScopeOptions(selId) {
   const cats = [...new Set(thData.themes.map(t => t.category).filter(Boolean))];
@@ -366,20 +380,23 @@ $('thList').addEventListener('click', async e => {
   if (act === 'ren') { const n = prompt('テーマの名前', t.name); if (n === null) return; const cat = prompt('カテゴリー（空にすると、なし）', t.category); if (cat === null) return; const r = await api.theme_rename(+id, n, cat); if (r.error) alert(r.error); await renderThemes(id); }
 });
 $('exMask').onchange = () => { $('exWordsBox').hidden = !$('exMask').checked; };
-$('exFmt').onchange = () => { $('exSizeBox').hidden = $('exFmt').value !== 'ai'; };
+$('exFmt').onchange = () => { ['exSizeBox', 'exClipBox', 'exSplitBox'].forEach(i => $(i).hidden = $('exFmt').value !== 'ai'); };
 $('exGo').onclick = async () => {
   const v = $('exScope').value, scope = v.startsWith('t:') ? { theme: +v.slice(2) } : v.startsWith('c:') ? { category: v.slice(2) } : { coll: true };
   if (!thData.themes.length) { $('exMsg').textContent = '書き出すテーマがありません。'; return; }
   const words = $('exWords').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
-  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words });
+  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked);
   if (r.error) { $('exMsg').textContent = r.error; return; }
-  $('exMsg').textContent = `${r.count} か所を書き出しました（${r.text.length.toLocaleString()} 文字）。`;
+  exParts = r.parts && r.parts.length ? r.parts : [r.text];
+  $('exPartSel').innerHTML = exParts.map((t, i) => `<option value="${i}">パート ${i + 1} / ${exParts.length}（${t.length.toLocaleString()} 文字）</option>`).join(''); $('exPartBox').hidden = exParts.length < 2;
+  $('exMsg').textContent = `${r.count} か所を書き出しました（全部で ${exParts.reduce((a, t) => a + t.length, 0).toLocaleString()} 文字${exParts.length > 1 ? '、' + exParts.length + ' パートに分けました' : ''}${r.omitted ? '、' + r.omitted + ' か所は入りませんでした' : ''}）。`;
   const rp = Object.entries(r.report || {}).map(([k, n]) => `${k} ${n} 件`).join('、');
   $('exReport').hidden = !($('exMask').checked); $('exReport').textContent = $('exMask').checked ? ('伏せたもの: ' + (rp || 'なし') + '。' + (r.warning || '')) : '';
-  $('exText').hidden = false; $('exText').value = r.text; $('exBtns').hidden = false;
+  $('exText').hidden = false; $('exText').value = exParts[0]; $('exBtns').hidden = false;
 };
+$('exPartSel').onchange = () => { $('exText').value = exParts[+$('exPartSel').value]; };
 $('exCopy').onclick = () => { api.copy_text($('exText').value); $('exMsg').textContent = 'コピーしました。'; };
-$('exSave').onclick = async () => { const r = await api.save_text($('exText').value, $('exFmt').value === 'ai' ? 'まとめ（AI用）.md' : 'まとめ（原稿用）.md'); if (!r.cancel) $('exMsg').textContent = r.error || r.note; };
+$('exSave').onclick = async () => { const r = await api.save_text($('exText').value, $('exFmt').value === 'ai' ? (exParts.length > 1 ? 'まとめ（AI用・パート' + (+$('exPartSel').value + 1) + '）.md' : 'まとめ（AI用）.md') : 'まとめ（原稿用）.md'); if (!r.cancel) $('exMsg').textContent = r.error || r.note; };
 $('btnTheme').onclick = async () => { if (!$('fColl').value) { setSummary('先に、検索の対象を作ってください。', true); return; } await renderThemes(); $('exText').hidden = true; $('exBtns').hidden = true; $('exReport').hidden = true; $('exMsg').textContent = ''; $('dlgTheme').showModal(); };
 $('thClose').onclick = () => $('dlgTheme').close();
 $('btnAbout').onclick = async () => { await renderApps(); $('dlgAbout').showModal(); };
