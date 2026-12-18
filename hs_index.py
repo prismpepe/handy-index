@@ -346,8 +346,9 @@ class Index:
         # 版違いの重複: メール以外の文書で、一致した行が同じものを、いちばん新しい版の下にまとめる（引用のものは、上で処理済み）
         vgroups = {}
         for d in results:
-            if id(d) not in folded and d["key"] and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール":
-                vgroups.setdefault(d["key"], []).append(d)
+            vk = d["key"] or ("h:" + d["hkey"] if d.get("hkey") else "")
+            if id(d) not in folded and vk and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール":
+                vgroups.setdefault(vk, []).append(d)
         for ds in vgroups.values():
             if len(ds) < 2:
                 continue
@@ -419,21 +420,28 @@ class Index:
         return d
 
 
+_VER = re.compile(r"v?\d+(?:\.\d+)+")
+
+
 def hit_line(text, words):
     """語のある本文の行が、引用（「>」で始まる）か、と、その行の中身の鍵（引用の印・空白・大小を除いたもの）。
     題（#）・メールの先頭（- **差出人** …）・表の行は飛ばす。語が無ければ、鍵は空。"""
     ws = [hs_text.normalize(w) for w in words if w]
     if not text or not ws:
-        return {"quoted": False, "key": ""}
+        return {"quoted": False, "key": "", "hkey": ""}
+    hkey = ""
     for line in text.split("\n"):
         t = line.lstrip()
+        if t.startswith("#") and not hkey and any(w in hs_text.normalize(line) for w in ws):
+            k = "".join(hs_text.normalize(line.lstrip("# \t")).split())
+            hkey = _VER.sub("#", k) if len(k) >= 12 else ""          # 見出しだけに語があるとき用の鍵（版の番号は、無視する）
         if t.startswith("#") or t.startswith("- **") or t.startswith("|"):
             continue
         flat = hs_text.normalize(line)
         if any(w in flat for w in ws):
             key = "".join(hs_text.normalize(line.lstrip("> \t").replace(">", "")).split())
-            return {"quoted": t.startswith(">"), "key": key if len(key) >= 12 else ""}
-    return {"quoted": False, "key": ""}
+            return {"quoted": t.startswith(">"), "key": key if len(key) >= 12 else "", "hkey": hkey}
+    return {"quoted": False, "key": "", "hkey": hkey}
 
 
 def snippet(text, words, width=60):

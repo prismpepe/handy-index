@@ -488,3 +488,19 @@ def test_版違いのまとめは_メールと添付と短い鍵には働かな�
     idx, _ = _版(tmp_path, {"a.md": mail % SAME, "b.md": mail % SAME.replace("ダーク", "ダーク"), "短1.md": "# 短\n\nダーク\n", "短2.md": "# 短\n\nダーク\n"})
     assert len(idx.search("ダークモード", coll="c", fold=True)) == 2                    # メールは、そのまま（引用でない同文も、まとめない）
     assert len(idx.search("ダーク", coll="c", fold=True)) == 4                          # 短い行は、まとめない
+
+
+def test_題だけに語がある版違いも_版の番号を無視して_まとまる(tmp_path):
+    idx, root = _版(tmp_path, {"仕様 v1.1.0.md": "# Handy Editor v1.1.0\n\n本文は別の話です。\n", "仕様 v1.2.0.md": "# Handy Editor v1.2.0\n\nこちらの本文も、違う話です。\n",
+                              "仕様 v1.3.0.md": "# Handy Editor v1.3.0\n\nさらに、違う話です。\n"})
+    for n in (1, 2, 3):
+        os.utime(os.path.join(root, "仕様 v1.%d.0.md" % n), (1700000000 + n * 86400,) * 2)
+    idx.update("c")
+    r = idx.search("Editor", coll="c", fold=True)
+    assert [d["rel"] for d in r] == ["仕様 v1.3.0.md"] and len(r[0]["same_in"]) == 2
+
+
+def test_本文の行は_版の番号も含めて比べる(tmp_path):
+    body = "# 説明\n\n版 %s では、夜間の照明を自動で切り替えられるようになりました。\n"
+    idx, _ = _版(tmp_path, {"a.md": body % "v1.2", "b.md": body % "v1.3"})
+    assert len(idx.search("夜間", coll="c", fold=True)) == 2
