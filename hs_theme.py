@@ -158,7 +158,7 @@ class Themes:
             for c in clips:
                 n += 1
                 text = masker.apply(self._format(c, n, fmt, mode, limit, seen, masker), True)
-                toc = "" if (fmt != "ai" or mode == "list") else "%d. %s%s\n" % (n, self._plain(c["title"]), ("（" + (c["date"] or "")[:10] + "）") if c["date"] else "")
+                toc = "" if (fmt != "ai" or mode == "list") else "%d. [%s%s](#clip-%d)\n" % (n, self._plain(c["title"]), ("（" + (c["date"] or "")[:10] + "）") if c["date"] else "", n)
                 entries.append((th, text, masker.apply(toc, False) if toc else ""))
         parts, cur, cur_th, used, count, omitted = [], [], None, len(head), 0, 0
         for th, text, toc in entries:
@@ -202,7 +202,7 @@ class Themes:
         if fmt != "ai":
             return ""
         how = "1 件ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は **強調**）"
-        guide = "番号つきの 1 行が 1 件です。" if mode == "list" else "「### [番号]」の見出しが、1 件の始まりです。"
+        guide = "番号つきの 1 行が 1 件です。" if mode == "list" else "「### [番号]」の見出しが、1 件の始まりです（目次の項目から、そこへ飛べます）。"
         return "# 資料（用途: %s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
 
     @staticmethod
@@ -321,7 +321,7 @@ class Themes:
     def _format(self, c, n, fmt, mode, limit, seen, masker):
         date = (c["date"] or "")[:10]
         if c["missing"]:
-            return "### [%d] %s\n\n- （元の文書が、索引に見つかりません）\n\n" % (n, self._plain(c["title"]))
+            return '### <a id="clip-%d"></a>[%d] %s\n\n- （元の文書が、索引に見つかりません）\n\n' % (n, n, self._plain(c["title"]))
         src = self._src(c, masker)
         if fmt == "draft":
             body = "\n".join(self._lines_draft(c, seen))
@@ -339,7 +339,7 @@ class Themes:
         items = [u for u in items if u]
         body = "\n".join("- " + u for u in items) if items else "- （本文なし）"
         tail = "\n- …（ほかの内容は、出典で）" if more else ""
-        return "### [%d] %s\n\n%s\n\n**出典**: %s\n\n**要点**\n\n%s%s\n\n" % (n, self._plain(c["title"]), meta, src, body, tail)
+        return '### <a id="clip-%d"></a>[%d] %s\n\n%s\n\n**出典**: %s\n\n**要点**\n\n%s%s\n\n' % (n, n, self._plain(c["title"]), meta, src, body, tail)
 
     def _lines_draft(self, c, seen):
         """原稿用: 本文を、そのまま（見出しの行だけ除く）。"""

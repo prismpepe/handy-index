@@ -167,8 +167,8 @@ def test_書き出しは_Markdownの構造を守る_見出し_目次_平らな�
     for rel in ("a (1).md", "b.md"):
         th.add_clip("c", "t", "管理", rel, 1, words=["排水管"])
     t = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="800")["text"]
-    assert t.startswith("# 資料") and "## 目次\n\n1. 議案（2026-01-01）\n2. 別件（2026-01-02）\n" in t
-    assert "## 管理 › t（2 件）" in t and "### [1] 議案" in t and "### [2] 別件" in t            # 1 件ごとに、見出し
+    assert t.startswith("# 資料") and "## 目次\n\n1. [議案（2026-01-01）](#clip-1)\n2. [別件（2026-01-02）](#clip-2)\n" in t
+    assert "## 管理 › t（2 件）" in t and '### <a id="clip-1"></a>[1] 議案' in t and '### <a id="clip-2"></a>[2] 別件' in t            # 1 件ごとに、見出し
     assert "- - " not in t and "- ・" not in t and "- 1. " not in t and "- > " not in t           # 元の記号を、重ねない（入れ子にしない）
     assert "費用は 1.5 倍" in t                                                                   # 数字の小数点は、箇条書きの番号と、取り違えない
     assert "](<file:///" in t and "a (1).md" in t and t.count("**出典**: [") == 2               # 括弧つきの名前でも、リンクになる
@@ -188,3 +188,28 @@ def test_添付の日付と差出人は_親のメールのものを使う(tmp_pa
     assert c["date"].startswith("2026-01-05")
     t = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})["text"]
     assert "日付: 2026-01-05" in t and "差出人: 山田" in t
+
+
+def test_目次の項目と見出しの目印が_1対1でつながる_パートを分けても(tmp_path):
+    import re
+    root = str(tmp_path / "d")
+    for i in range(6):
+        put(root, "m%d.md" % i, "# 件名%d\n\n- **差出人**: A\n- **日時**: 2026-01-0%d 10:00:00+09:00\n\n%s\n" % (i, i + 1, ("段落%dの文です。" % i) * 60))
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    for i in range(6):
+        th.add_clip("c", "t", "", "m%d.md" % i, 1)
+    old = dict(hs_theme.SIZES); hs_theme.SIZES["4000"] = 1500
+    try:
+        r = th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []}, clip="800", split=True)
+    finally:
+        hs_theme.SIZES.update(old)
+    assert len(r["parts"]) > 1
+    all_ids = []
+    for part in r["parts"]:
+        links = re.findall(r"\]\(#(clip-\d+)\)", part)
+        ids = re.findall(r'<a id="(clip-\d+)"></a>', part)
+        assert links and links == ids                         # そのパートの目次の項目と、見出しの目印が、同じ順で対応する
+        all_ids += ids
+    assert len(all_ids) == len(set(all_ids)) == 6             # 全体で、重ならない
