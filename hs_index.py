@@ -360,28 +360,20 @@ class Index:
 
 
 def hit_line(text, words):
-    """最初に見つかった語のある行が、引用（「>」で始まる）か、と、その行の中身の鍵（引用の印・空白・大小を除いたもの）。語が無ければ、鍵は空。"""
-    text = text or ""
-    norm, idx = [], []
-    for i, ch in enumerate(text):
-        n = hs_text.normalize(ch)
-        norm.append(n)
-        idx.extend([i] * len(n))
-    flat = "".join(norm)
-    best = None
-    for w in words:
-        k = flat.find(hs_text.normalize(w))
-        if k >= 0 and (best is None or k < best):
-            best = k
-    if best is None:
+    """語のある本文の行が、引用（「>」で始まる）か、と、その行の中身の鍵（引用の印・空白・大小を除いたもの）。
+    題（#）・メールの先頭（- **差出人** …）・表の行は飛ばす。語が無ければ、鍵は空。"""
+    ws = [hs_text.normalize(w) for w in words if w]
+    if not text or not ws:
         return {"quoted": False, "key": ""}
-    a = idx[best]
-    s = text.rfind("\n", 0, a) + 1
-    e = text.find("\n", a)
-    line = text[s:e if e >= 0 else len(text)]
-    quoted = line.lstrip().startswith(">")
-    key = "".join(hs_text.normalize(line.lstrip("> \t").replace(">", "")).split())
-    return {"quoted": quoted, "key": key if len(key) >= 12 else ""}
+    for line in text.split("\n"):
+        t = line.lstrip()
+        if t.startswith("#") or t.startswith("- **") or t.startswith("|"):
+            continue
+        flat = hs_text.normalize(line)
+        if any(w in flat for w in ws):
+            key = "".join(hs_text.normalize(line.lstrip("> \t").replace(">", "")).split())
+            return {"quoted": t.startswith(">"), "key": key if len(key) >= 12 else ""}
+    return {"quoted": False, "key": ""}
 
 
 def snippet(text, words, width=60):

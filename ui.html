@@ -237,7 +237,7 @@ $('btnGo').onclick = doSearch;
 $('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 $('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').checked; });
-['fColl', 'fKind', 'fOrder', 'fRe', 'fCase', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+['fColl', 'fKind', 'fOrder', 'fRe', 'fCase', 'fFold', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
 async function renderColls() {
   await refreshState();
