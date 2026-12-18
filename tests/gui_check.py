@@ -146,6 +146,7 @@ def run():
     check('AI 用の書き出しに、一括の件が入る', js("document.getElementById('exText').value.length > 100"), True)
     js("document.getElementById('tabSearch').click()"); time.sleep(0.3)
     js("document.getElementById('btnAbout').click()"); time.sleep(1.0)
+    check('「このアプリについて」に、版とビルド日が出る', js("/v\\d+\\.\\d+\\.\\d+.*ビルド: (\\d{4}-\\d\\d-\\d\\d|開発中)/.test(document.querySelector('#dlgAbout h3').textContent)"), True)
     check('「このアプリについて」に、ほかのアプリの場所が 3 つ出る', js("document.querySelectorAll('#appList .row').length"), 3)
     check('入力欄に、自動で見つかった場所か、見つからない案内が出る', js("[...document.querySelectorAll('#appList input')].every(i => i.placeholder.length > 0)"), True)
     js("document.getElementById('aClose').click()"); time.sleep(0.3)

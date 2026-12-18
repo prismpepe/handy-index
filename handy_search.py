@@ -17,6 +17,7 @@ import threading
 from handy_core import dialogs, runtime
 
 import applog
+import hs_cli
 import hs_index
 import hs_query
 import hs_refresh
@@ -28,6 +29,10 @@ import winplace
 
 APP_NAME = "Handy Index"
 APP_VERSION = "0.1.0"
+try:
+    from hs_build import BUILD_DATE          # build.cmd が、ビルドのときに書く
+except ImportError:
+    BUILD_DATE = "開発中"
 APP_TITLE = "%s v%s" % (APP_NAME, APP_VERSION)
 APP_DIR = "HandyIndex"
 REPO_URL = "https://github.com/prismpepe/handy-index"
@@ -562,10 +567,12 @@ def _mark_re(text, pattern, case=False):
 
 def build_html():
     with open(resource_path("ui.html"), encoding="utf-8") as f:
-        return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME)
+        return f.read().replace("__APP_VERSION__", APP_VERSION).replace("__APP_NAME__", APP_NAME).replace("__BUILD_DATE__", BUILD_DATE)
 
 
 def main():
+    if hs_cli.wants_cli(sys.argv):                 # 画面を出さずに、検索の結果を JSON で返す
+        sys.exit(hs_cli.main(sys.argv, lambda: Api().idx))
     runtime.set_dpi_mode()
     import webview
     geo = settings.load().get("window") or {}

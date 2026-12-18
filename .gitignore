@@ -4,3 +4,4 @@ dist/
 build/
 *.spec
 CLAUDE.md
+hs_build.py
