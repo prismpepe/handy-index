@@ -49,7 +49,7 @@ class Themes:
                 d = self._doc(coll, c["rel"])
                 sec = self._section(d["id"], c["line"]) if d else None
                 clips.append({"id": c["id"], "rel": c["rel"], "heading": c["heading"] or "", "line": c["line"], "note": c["note"] or "",
-                              "title": d["title"] if d else c["rel"], "date": (d["date"] if d else "") or "", "kind": d["kind"] if d else "",
+                              "title": d["title"] if d else c["rel"], "date": self._when(coll, d)[0], "kind": d["kind"] if d else "",
                               "snippet": " ".join((sec["text"] if sec else "").split())[:80], "missing": d is None, "doc_id": d["id"] if d else 0})
             out.append({"id": t["id"], "category": t["category"], "name": t["name"], "clips": clips})
         return out
@@ -148,34 +148,38 @@ class Themes:
         limit = CLIP_CHARS.get(mode, 800) if mode not in ("list", "draft") else None
         seen = set()                               # 書き出した行（引用の重複を、1 回だけにする）
         head = self._head(coll, fmt, mode)
-        entries, n = [], 0                         # (テーマの見出し, 1 か所の文)。あとで、上限ごとに、パートに詰める
+        entries, n = [], 0                         # (テーマの見出し, 1 か所の文, 目次の 1 行)。あとで、上限ごとに、パートに詰める
         for t in themes:
             clips = [self._clip_data(coll, c) for c in self.db.execute("SELECT * FROM clips WHERE theme_id=?", (t["id"],)).fetchall()]
             clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
             th = self._theme_head(t, fmt, len(clips))
             if not clips:
-                entries.append((th, ""))
+                entries.append((th, "", ""))
             for c in clips:
                 n += 1
-                entries.append((th, masker.apply(self._format(c, n, fmt, mode, limit, seen, masker), True)))
+                text = masker.apply(self._format(c, n, fmt, mode, limit, seen, masker), True)
+                toc = "" if (fmt != "ai" or mode == "list") else "%d. %s%s\n" % (n, self._plain(c["title"]), ("（" + (c["date"] or "")[:10] + "）") if c["date"] else "")
+                entries.append((th, text, masker.apply(toc, False) if toc else ""))
         parts, cur, cur_th, used, count, omitted = [], [], None, len(head), 0, 0
-        for th, text in entries:
+        for th, text, toc in entries:
             add = (th if th != cur_th else "") + text
-            if cap is not None and cur and used + len(add) > cap:
+            if cap is not None and cur and used + len(add) + len(toc) > cap:
                 if not split:
                     omitted += 1
                     continue
                 parts.append(cur); cur, cur_th, used = [], None, len(head)
                 add = th + text
             if cap is not None and not cur and len(head) + len(add) > cap:          # 1 か所だけで、上限を超えるときは、切り詰める
-                add = add[:max(200, cap - len(head) - 40)] + "\n…（長いので、ここまで）\n"
-            cur.append(add); cur_th = th; used += len(add); count += bool(text)
+                add = add[:max(200, cap - len(head) - 40)] + "\n\n…（長いので、ここまで）\n\n"
+            cur.append((add, toc)); cur_th = th; used += len(add) + len(toc); count += bool(text)
         if cur or not parts:
             parts.append(cur)
         k = len(parts)
         texts = []
         for i, blocks in enumerate(parts, 1):
-            tx = head + ("（パート %d / %d）\n\n" % (i, k) if k > 1 else "") + "".join(blocks)
+            tocs = "".join(t for _, t in blocks)
+            body = "".join(b for b, _ in blocks)
+            tx = head + ("（パート %d / %d）\n\n" % (i, k) if k > 1 else "") + (("## 目次\n\n" + tocs + "\n") if tocs else "") + body
             if omitted and i == k:
                 tx += "\n（ほか %d 件は、文字数の上限のため、入っていません）\n" % omitted
             texts.append(tx)
@@ -197,8 +201,9 @@ class Themes:
     def _head(coll, fmt, mode):
         if fmt != "ai":
             return ""
-        how = "1 行ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は ** で強調）"
-        return "# 資料（用途: %s）\n%sです。[番号] は出典の番号で、各項目の「出典」に、元のファイルの場所があります。全文は、そのファイルで読めます。\n\n" % (coll, how)
+        how = "1 件ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は **強調**）"
+        guide = "番号つきの 1 行が 1 件です。" if mode == "list" else "「### [番号]」の見出しが、1 件の始まりです。"
+        return "# 資料（用途: %s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
 
     @staticmethod
     def _theme_head(t, fmt, n=0):
@@ -207,6 +212,19 @@ class Themes:
 
     def _doc(self, coll, rel):
         return self.db.execute("SELECT * FROM docs WHERE coll=? AND rel=?", (coll, rel)).fetchone()
+
+    def _when(self, coll, d):
+        """(日付, 差出人)。メールの添付・zip の中の文書は、変換した日ではなく、親（メール・zip の目次）の日付と差出人。"""
+        if d is None:
+            return "", ""
+        rel = d["rel"].replace("\\", "/")
+        for mark in ("_attachments/", "_files/"):
+            i = rel.find(mark)
+            if i >= 0:
+                par = self._doc(coll, rel[:i] + ".md")
+                if par is not None:
+                    return par["date"] or d["date"] or "", par["mail_from"] or d["mail_from"] or ""
+        return d["date"] or "", d["mail_from"] or ""
 
     def _section(self, doc_id, line):
         r = self.db.execute("SELECT * FROM sec WHERE doc_id=? AND line=? ORDER BY ord LIMIT 1", (doc_id, line)).fetchone()
@@ -220,7 +238,7 @@ class Themes:
         except (ValueError, KeyError, IndexError):
             words = []
         return {"rel": c["rel"], "line": c["line"], "heading": c["heading"] or "", "note": c["note"] or "", "missing": d is None, "words": words,
-                "title": d["title"] if d else c["rel"], "date": (d["date"] if d else "") or "", "from": (d["mail_from"] if d else "") or "",
+                "title": d["title"] if d else c["rel"], "date": self._when(coll, d)[0], "from": self._when(coll, d)[1],
                 "kind": d["kind"] if d else "", "path": d["path"] if d else "", "text": sec["text"] if sec else ""}
 
     @staticmethod
@@ -275,26 +293,53 @@ class Themes:
         more = len(chosen) > len(out)
         return [self._emph(u, c["words"]) for u in out], more
 
+    @staticmethod
+    def _plain(t):
+        """見出し・リンクの名前に使う文字列（Markdown の記号を、そのまま効かせない）。"""
+        return re.sub(r"\s+", " ", re.sub(r"([\[\]*_`])", r"\\\1", t or "")).strip()
+
+    @staticmethod
+    def _url(path):
+        p = path.replace("\\", "/")
+        for a, b in (("%", "%25"), ("#", "%23"), ("?", "%3F"), ("<", "%3C"), (">", "%3E")):
+            p = p.replace(a, b)
+        return "file:///" + p
+
+    def _src(self, c, masker):
+        """出典（Markdown のリンク）。個人情報を伏せるときは、利用者名の入るパスを出さず、文書名だけ。"""
+        label = self._plain(c["rel"] + ((" › " + c["heading"]) if c["heading"] and c["heading"] != c["title"] else ""))
+        if masker.on or not c["path"]:
+            return label
+        return "[%s](<%s>)" % (label, self._url(c["path"]))
+
+    @staticmethod
+    def _clean(u):
+        """抜粋の 1 文から、元の Markdown の行頭の記号（- ・ 1. > #）を取って、1 つの項目にする。"""
+        u = re.sub(r"^\s*(?:(?:[-*+](?=\s)|[・●○■□▪▫◆◇▶▷]|\d+[.)．）](?=\s)|#{1,6}(?=\s)|>)+\s*)+", "", u.strip())
+        return re.sub(r"\s+", " ", u).strip()
+
     def _format(self, c, n, fmt, mode, limit, seen, masker):
         date = (c["date"] or "")[:10]
-        where = c["rel"] + ((" › " + c["heading"]) if c["heading"] and c["heading"] != c["title"] else "")
-        link = "" if masker.on or not c["path"] else " ｜ file:///" + c["path"].replace("\\", "/").replace(" ", "%20")
         if c["missing"]:
-            return "[%d] %s\n  （元の文書が、索引に見つかりません）\n\n" % (n, c["title"])
+            return "### [%d] %s\n\n- （元の文書が、索引に見つかりません）\n\n" % (n, self._plain(c["title"]))
+        src = self._src(c, masker)
         if fmt == "draft":
             body = "\n".join(self._lines_draft(c, seen))
             quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
             note = ("\n\nメモ: " + c["note"]) if c["note"] else ""
-            return "### %s\n\n%s\n\n出典: %s%s%s\n\n" % (c["title"] + (("　" + date) if date else ""), quote, where, link.replace(" ｜ ", " ・ <", 1) + ">" if link else "", note)
+            return "### %s\n\n%s\n\n出典: %s%s\n\n" % (self._plain(c["title"]) + (("　" + date) if date else ""), quote, src, note)
         who = masker.who(c["from"]) if c["from"] else ""
-        meta = "｜".join(x for x in (date, who) if x)
+        meta = " ／ ".join(x for x in (("日付: " + date) if date else "", ("差出人: " + who) if who else "", "種類: " + c["kind"] if c["kind"] else "") if x)
         if mode == "list":
             ex, more = self._excerpt(c, seen, 70)
-            return "[%d] %s｜%s｜%s%s\n" % (n, meta, c["title"], ex[0] if ex else "", ("\n    出典: " + where + link))
+            first = self._clean(ex[0]) if ex else ""
+            return "%d. **%s**　%s　%s%s　出典: %s\n" % (n, self._plain(c["title"]), date, ("（" + who + "）") if who else "", (" — " + first) if first else "", src)
         ex, more = self._excerpt(c, seen, limit if limit is not None else 10 ** 6)
-        body = "\n".join("  - " + u for u in ex) or "  - （本文なし）"
-        tail = "\n  - …（ほかの内容は、出典 [%d] で）" % n if more else ""
-        return "[%d] %s（%s）\n%s%s\n  出典: %s%s\n\n" % (n, c["title"], meta, body, tail, where, link)
+        items = [self._clean(u) for u in ex]
+        items = [u for u in items if u]
+        body = "\n".join("- " + u for u in items) if items else "- （本文なし）"
+        tail = "\n- …（ほかの内容は、出典で）" if more else ""
+        return "### [%d] %s\n\n%s\n\n**出典**: %s\n\n**要点**\n\n%s%s\n\n" % (n, self._plain(c["title"]), meta, src, body, tail)
 
     def _lines_draft(self, c, seen):
         """原稿用: 本文を、そのまま（見出しの行だけ除く）。"""

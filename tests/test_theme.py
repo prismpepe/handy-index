@@ -70,7 +70,7 @@ def test_原稿用の書き出し_引用と出典(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "費用", "ブログ", "記事.md", 5, "費用")
     r = th.export("c", {"theme": th.themes("c")[0]["id"]}, "draft", mask={"on": False, "words": []})
-    assert "## ブログ › 費用" in r["text"] and "> 足場の費用は" in r["text"] and "出典: 記事.md" in r["text"] and "file:///" in r["text"]
+    assert "## ブログ › 費用" in r["text"] and "### 修繕の記事" in r["text"] and "> 足場の費用は" in r["text"] and "出典: [記事.md › 費用](<file:///" in r["text"]
 
 
 def test_伏せ字_パターン_差出人_登録語_件数の報告(tmp_path):
@@ -117,7 +117,7 @@ def test_AI用の書き出し_入りきらない分は_捨てずにパートに�
     assert "（パート 1 / %d）" % len(r["parts"]) in r["parts"][0] and "## t" in r["parts"][1]       # 続きのパートにも、テーマの見出しが付く
     short = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="300")
     full = th.export("c", {"coll": True}, "ai", "none", mask=nomask, clip="none")
-    assert len(short["text"]) < len(full["text"]) and "出典 [" in short["text"] and "…（ほかの内容は" in short["text"] and len(short["parts"]) == 1
+    assert len(short["text"]) < len(full["text"]) and "…（ほかの内容は、出典で）" in short["text"] and len(short["parts"]) == 1
 
 
 def test_まとめて足す(tmp_path):
@@ -136,9 +136,9 @@ def test_要点は_先頭の切り捨てではなく_検索した語のある文
     r = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="300")
     t = r["text"]
     assert "**排水管**の洗浄は十日に行います。" in t and "関係のない話" not in t            # 語のある文だけ。先頭の挨拶や、関係のない文は入らない
-    assert "署名の会社名" not in t and "file:///" in t and "出典: m.md" in t
+    assert "署名の会社名" not in t and "**出典**: [m.md](<file:///" in t
     li = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="list")["text"]
-    assert li.count("\n[1]") + li.startswith("[1]") >= 1 and "｜件名｜" in li and "出典: m.md" in li
+    assert "**件名**" in li and "出典: [m.md](<file:///" in li
     masked = th.export("c", {"coll": True}, "ai", "none", mask={"on": True, "words": []}, clip="300")["text"]
     assert "file:///" not in masked and "C:/Users" not in masked                          # 伏せるときは、利用者名の入るパスを出さない
 
@@ -155,3 +155,36 @@ def test_空のテーマを作る_切り取りを移す_コピーする(tmp_path
     ts = {t["id"]: len(t["clips"]) for t in th.themes("c")}
     assert ts == {a: 1, b: 2}
     assert th.move_clips(ids[1:], b, copy=True) == 0                                    # 重ならない
+
+
+def test_書き出しは_Markdownの構造を守る_見出し_目次_平らな箇条書き_リンク(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "a (1).md", "# 議案\n\n- **差出人**: A\n- **日時**: 2026-01-01 10:00:00+09:00\n\n- 排水管の洗浄を行う。\n  - ・業者の比較（相見積もり）\n1. 排水管の費用は 1.5 倍です。\n> 引用の排水管の話です。\n")
+    put(root, "b.md", "# 別件\n\n- **差出人**: B\n- **日時**: 2026-01-02 10:00:00+09:00\n\n排水管の件です。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    for rel in ("a (1).md", "b.md"):
+        th.add_clip("c", "t", "管理", rel, 1, words=["排水管"])
+    t = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="800")["text"]
+    assert t.startswith("# 資料") and "## 目次\n\n1. 議案（2026-01-01）\n2. 別件（2026-01-02）\n" in t
+    assert "## 管理 › t（2 件）" in t and "### [1] 議案" in t and "### [2] 別件" in t            # 1 件ごとに、見出し
+    assert "- - " not in t and "- ・" not in t and "- 1. " not in t and "- > " not in t           # 元の記号を、重ねない（入れ子にしない）
+    assert "費用は 1.5 倍" in t                                                                   # 数字の小数点は、箇条書きの番号と、取り違えない
+    assert "](<file:///" in t and "a (1).md" in t and t.count("**出典**: [") == 2               # 括弧つきの名前でも、リンクになる
+    li = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="list")["text"]
+    assert "\n1. **議案**" in li and "\n2. **別件**" in li
+
+
+def test_添付の日付と差出人は_親のメールのものを使う(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "m.md", "# 議案のお知らせ\n\n- **差出人**: 山田\n- **日時**: 2026-01-05 10:00:00+09:00\n\n本文です。\n")
+    put(root, "m_attachments/議案.pdf.md", "# 議案\n\n排水管の費用は 100 万円です。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    th.add_clip("c", "t", "", "m_attachments/議案.pdf.md", 1, words=["排水管"])
+    c = th.themes("c")[0]["clips"][0]
+    assert c["date"].startswith("2026-01-05")
+    t = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})["text"]
+    assert "日付: 2026-01-05" in t and "差出人: 山田" in t
