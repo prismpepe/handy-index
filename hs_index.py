@@ -223,7 +223,7 @@ class Index:
             where.append("d.mail_from LIKE ?"); args.append("%" + sender + "%")
         if scope in ("main", "attach"):
             # 添付文書 = メールの添付（…_attachments の中）・zip の中（…_files の中）。出典に入れ物がある文書も含める。元文書 = それ以外
-            att = "(d.rel LIKE '%\\_attachments/%' ESCAPE '\\' OR d.rel LIKE '%\\_files/%' ESCAPE '\\' OR d.origin LIKE '%\"container\"%')"
+            att = "((d.rel LIKE '%\\_attachments/%' ESCAPE '\\' OR d.rel LIKE '%\\_files/%' ESCAPE '\\' OR d.origin LIKE '%\"container\"%') AND d.origin NOT LIKE '%\"via\": \"フォルダー\"%')"      # フォルダーの変換の中身は、添付ではなく、元文書
             where.append(att if scope == "attach" else "NOT " + att)
         elif scope == "none":
             where.append("0")
@@ -385,7 +385,7 @@ class Index:
             if not att:
                 parent_date[f] = r["date"] or ""
         for d in results:
-            d["_fam"], d["is_att"] = self._family(d["rel"])
+            d["_fam"], d["is_att"] = (d["rel"].lower(), False) if d["origin"].get("via") == "フォルダー" else self._family(d["rel"])      # フォルダーの中身は、1 つずつが、元文書
             d["_fd"] = parent_date.get(d["_fam"], d["date"] or "")
         results.sort(key=lambda d: (d["is_att"], d["rel"]))                   # 家族の中: 元文書が先、添付は名前順
         results.sort(key=lambda d: d["_fam"])
@@ -408,7 +408,7 @@ class Index:
                 "origin": json.loads(r["origin"] or "{}"), "att_total": len(json.loads(r["attachments"] or "[]")),
                 "att_no_md": sum(1 for x in json.loads(r["attachments"] or "[]") if not x.get("md")), "heading": r["heading"], "line": r["line"],
                 "snippet": snippet(r["text"], shown), "score": r["score"], **hit_line(r["text"], shown),
-                "is_att_hint": "_attachments/" in r["rel"].replace("\\", "/") or "_files/" in r["rel"].replace("\\", "/")}
+                "is_att_hint": ("_attachments/" in r["rel"].replace("\\", "/") or "_files/" in r["rel"].replace("\\", "/")) and '"via": "フォルダー"' not in (r["origin"] or "")}
 
     def get_doc(self, doc_id):
         r = self.db.execute("SELECT * FROM docs WHERE id=?", (doc_id,)).fetchone()

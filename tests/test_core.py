@@ -504,3 +504,23 @@ def test_本文の行は_版の番号も含めて比べる(tmp_path):
     body = "# 説明\n\n版 %s では、夜間の照明を自動で切り替えられるようになりました。\n"
     idx, _ = _版(tmp_path, {"a.md": body % "v1.2", "b.md": body % "v1.3"})
     assert len(idx.search("夜間", coll="c", fold=True)) == 2
+
+
+def test_フォルダー変換の中身は_添付ではなく元文書で_原本は出典のパス(tmp_path):
+    root = str(tmp_path / "v")
+    orig = str(tmp_path / "実ファイル.txt")
+    open(orig, "w", encoding="utf-8").write("x")
+    head = "<!-- Handy Convert 出典\nsource: 実ファイル.txt\npath: %s\ncontainer: 入出金 › 請求書\nvia: フォルダー\ntype: テキスト\n-->\n" % orig
+    put(root, "入出金.md", "<!-- Handy Convert 出典\nsource: 入出金\ntype: フォルダー\n-->\n# 入出金\n\n## 内容\n\n| 場所 | 種類 |\n| --- | --- |\n| 請求書/ | フォルダー |\n")
+    put(root, "入出金_files/請求書_files/実ファイル.txt.md", head + "# 領収\n\n夜間の照明の領収書です。\n")
+    put(root, "入出金_files/請求書_files/別.txt.md", head.replace("実ファイル", "別") + "# 領収2\n\n夜間の照明の領収書、その 2 です。\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    main = idx.search("領収書", coll="c", scope="main", fold=False)
+    assert sorted(d["title"] for d in main) == ["領収", "領収2"]                  # 「元文書」だけの絞り込みに残る
+    assert idx.search("領収書", coll="c", scope="attach", fold=False) == []
+    assert all(not d["is_att"] for d in idx.search("領収書", coll="c", fold=False))
+    import hs_source
+    d = next(x for x in main if x["title"] == "領収")
+    assert hs_source.original_of(d["path"], d["origin"])[0] == orig
+    assert next(iter(idx.db.execute("select kind from docs where rel='入出金.md'")))[0] == "フォルダー"

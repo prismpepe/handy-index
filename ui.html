@@ -183,7 +183,7 @@ progress { flex: 1; }
 <script>
 const $ = id => document.getElementById(id);
 let pendingNote = '', api = null, state = null, last = null, cur = null, kindsSet = false, words = [];
-const KIND_ORDER = ["メール", "zip", "PDF", "Word", "Excel", "PowerPoint", "HTML", "テキスト", "Markdown"];
+const KIND_ORDER = ["メール", "zip", "フォルダー", "PDF", "Word", "Excel", "PowerPoint", "HTML", "テキスト", "Markdown"];
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
