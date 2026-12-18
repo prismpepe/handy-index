@@ -416,3 +416,22 @@ def test_メールの添付の表は_名前に括弧が入っていても読め�
     m = hs_doc.parse_mail(text.split("\n"))
     assert [a["name"] for a in m["attachments"]] == ["IMG_4057.jpeg", "資料.pdf"]
     assert m["attachments"][0]["orig"] == "<件名 (1)_attachments/IMG_4057.jpeg>" and m["attachments"][1]["md"].endswith("資料.pdf.md>")
+
+
+def test_メールの引用の重複は_元のメールの下にまとめる_消さずに開ける(tmp_path):
+    root = str(tmp_path / "d")
+    line = "排水管の洗浄は来月の十日に実施する予定です"
+    put(root, "元.md", "# 洗浄のお知らせ\n\n- **差出人**: A\n- **日時**: 2026-01-01 10:00:00+09:00\n\n%s\n" % line)
+    for i in range(3):
+        put(root, "返信%d.md" % i, "# Re 洗浄のお知らせ\n\n- **差出人**: B\n- **日時**: 2026-01-0%d 10:00:00+09:00\n\n了解です。\n\n> %s\n" % (i + 2, line))
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root])
+    idx.update("c")
+    r = idx.search("排水管の洗浄", limit=100)
+    assert len(r) == 1 and r[0]["rel"] == "元.md" and len(r[0]["quoted_in"]) == 3 and idx.last_folded == 3
+    assert len(idx.search("排水管の洗浄", limit=100, fold=False)) == 4          # まとめない設定なら、全部が一覧に出る
+    # 元が無いとき: いちばん古い引用が代表になる
+    os.remove(os.path.join(root, "元.md"))
+    idx.update("c")
+    r = idx.search("排水管の洗浄", limit=100)
+    assert len(r) == 1 and r[0]["rel"] == "返信0.md" and len(r[0]["quoted_in"]) == 2

@@ -199,7 +199,7 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0):
+               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
@@ -273,9 +273,35 @@ class Index:
             results = [dict(self._result(r, []), more=0) for r in rows]
         if not expr and rx is None and order == "relevance":
             order = "newest"                                  # 語が無い（すべて表示）ときは、関連の強さが無いので、新しい順
+        if fold:
+            results = self._fold_quotes(results)
         self.last_total = len(results)
+        self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
         self._group(results, order, coll)
         return results[offset:offset + limit]
+
+    @staticmethod
+    def _fold_quotes(results):
+        """メールの引用の重複をまとめる。一致した行が「> 」の引用で、同じ行が別のメールにもあるとき、引用のほうは、代表（引用でない元のメール。
+        無ければいちばん古いメール）の「quoted_in」に入れ、一覧からは外す（文書は消さない。画面で、開いて見られる）。"""
+        groups = {}
+        for d in results:
+            if d["key"] and not d["is_att_hint"]:
+                groups.setdefault(d["key"], []).append(d)
+        folded = set()
+        for key, ds in groups.items():
+            if len(ds) < 2:
+                continue
+            rep = min(ds, key=lambda d: (d["quoted"], d["date"] or "9999"))
+            for d in ds:
+                if d is not rep and d["quoted"]:
+                    rep.setdefault("quoted_in", []).append(d)
+                    folded.add(id(d))
+        out = [d for d in results if id(d) not in folded]
+        for d in out:
+            if "quoted_in" in d:
+                d["quoted_in"].sort(key=lambda x: x["date"] or "")
+        return out
 
     @staticmethod
     def _family(rel):
@@ -320,7 +346,8 @@ class Index:
                 "from": r["mail_from"], "has_attach": bool(r["has_attach"]), "unsearchable": bool(r["unsearchable"]),
                 "origin": json.loads(r["origin"] or "{}"), "att_total": len(json.loads(r["attachments"] or "[]")),
                 "att_no_md": sum(1 for x in json.loads(r["attachments"] or "[]") if not x.get("md")), "heading": r["heading"], "line": r["line"],
-                "snippet": snippet(r["text"], shown), "score": r["score"]}
+                "snippet": snippet(r["text"], shown), "score": r["score"], **hit_line(r["text"], shown),
+                "is_att_hint": "_attachments/" in r["rel"].replace("\\", "/") or "_files/" in r["rel"].replace("\\", "/")}
 
     def get_doc(self, doc_id):
         r = self.db.execute("SELECT * FROM docs WHERE id=?", (doc_id,)).fetchone()
@@ -330,6 +357,31 @@ class Index:
         for k in ("origin", "notes", "attachments"):
             d[k] = json.loads(d[k] or "null")
         return d
+
+
+def hit_line(text, words):
+    """最初に見つかった語のある行が、引用（「>」で始まる）か、と、その行の中身の鍵（引用の印・空白・大小を除いたもの）。語が無ければ、鍵は空。"""
+    text = text or ""
+    norm, idx = [], []
+    for i, ch in enumerate(text):
+        n = hs_text.normalize(ch)
+        norm.append(n)
+        idx.extend([i] * len(n))
+    flat = "".join(norm)
+    best = None
+    for w in words:
+        k = flat.find(hs_text.normalize(w))
+        if k >= 0 and (best is None or k < best):
+            best = k
+    if best is None:
+        return {"quoted": False, "key": ""}
+    a = idx[best]
+    s = text.rfind("\n", 0, a) + 1
+    e = text.find("\n", a)
+    line = text[s:e if e >= 0 else len(text)]
+    quoted = line.lstrip().startswith(">")
+    key = "".join(hs_text.normalize(line.lstrip("> \t").replace(">", "")).split())
+    return {"quoted": quoted, "key": key if len(key) >= 12 else ""}
 
 
 def snippet(text, words, width=60):

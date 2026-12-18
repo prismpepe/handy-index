@@ -253,14 +253,14 @@ class Api:
                 str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
                 date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
                 scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
-                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=max(0, int(p.get("offset") or 0)))
+                folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=200, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=max(0, int(p.get("offset") or 0)), fold=p.get("fold") is not False)
         except hs_query.QueryError as e:
             return {"error": str(e)}
         except Exception as e:
             applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
-        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total}
+        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "folded": getattr(self.idx, "last_folded", 0)}
 
     _IMG_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
     _IMG_MD = None

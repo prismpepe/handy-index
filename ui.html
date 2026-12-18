@@ -36,6 +36,10 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .thumbs figcaption { font-size: 11px; color: var(--muted, #888); word-break: break-all; }
 .thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+.item .fold a { color: var(--accent); text-decoration: none; }
+.item .foldlist { margin: 2px 0 0 14px; }
+.item .sub { padding: 3px 6px; font-size: 13px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; }
+.item .sub.sel, .item .sub:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item .t { font-weight: 600; word-break: break-all; }
 .item .m { font-size: 12.5px; color: var(--muted); }
@@ -74,6 +78,7 @@ progress { flex: 1; }
   <label title="メール・単体で変換した文書など、添付ではないもの"><input type="checkbox" id="fMain" checked> 元文書</label>
   <label title="メールの添付ファイル・zip の中のファイルを、Markdown にした文書"><input type="checkbox" id="fAtt" checked> 添付文書</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
+  <label title="メールの引用（「>」の行）で、同じ文が別のメールにもあるとき、引用のほうを一覧にたたんで、元のメールの下に「ほか N 通に引用」と出します（文書は消えません）"><input type="checkbox" id="fFold" checked> 引用の重複をまとめる</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
 <div id="main">
@@ -105,7 +110,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
   return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], date_from: $('fFrom').value, date_to: $('fTo').value,
-           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, order: $('fOrder').value };
+           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, fold: $('fFold').checked, order: $('fOrder').value };
 }
 async function refreshState() {
   state = await api.get_state();
@@ -122,7 +127,12 @@ function itemHtml(x, i) {
   return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t">${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
-    <div class="s">${snippetHtml(x.snippet)}</div></div>`;
+    <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
+}
+function quotedHtml(x, i) {                                  // 「ほか N 通に引用」（引用のほうを、たたんでいる）
+  const q = x.quoted_in; if (!q || !q.length) return '';
+  return `<div class="m fold"><a href="#" class="foldbtn" data-i="${i}">ほか ${q.length} 通に引用 ▸</a></div><div class="foldlist" hidden>` +
+    q.map((y, k) => `<div class="sub" data-i="${i}" data-k="${k}"><span class="badge">引用</span>${esc(y.title)}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}</div>`).join('') + '</div>';
 }
 function showMore() {                                       // 一覧の終わりに、続きを出すボタンを置く
   const old = $('moreBox'); if (old) old.remove();
@@ -150,7 +160,7 @@ async function doSearch(more) {
     return;
   }
   last = r; last.regex = p.regex; last.case = p.case; words = r.words;
-  setSummary(r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`);
+  setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.folded ? `（引用の重複 ${r.folded} 件は、元のメールの下にまとめています）` : ''));
   $('items').innerHTML = r.results.map((x, i) => itemHtml(x, i)).join('');
   showMore();
   $('detail').innerHTML = '';
@@ -174,10 +184,11 @@ function imagesHtml(im) {
   };
   return part('embedded', '本文の画像') + part('attachment', '添付の画像') + (im.more ? `<div class="src">ほか ${im.more} 点は省略しました</div>` : '');
 }
-async function select(i) {
+async function select(i, k) {
   selIdx = i; const tok = ++selTok;
-  document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
-  cur = last.results[i];
+  document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i && k == null; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
+  document.querySelectorAll('.sub').forEach(e => e.classList.toggle('sel', k != null && +e.dataset.i === i && +e.dataset.k === k));
+  cur = k != null ? last.results[i].quoted_in[k] : last.results[i];
   const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '', !!last.case);
   if (tok !== selTok) return;                      // キーを押し続けて先へ進んだときは、古い結果で画面を戻さない
   if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
@@ -199,7 +210,12 @@ async function select(i) {
   $('bShow').onclick = () => run(api.reveal, cur.doc_id);
   $('bCopy').onclick = () => { api.copy_text(d.path); $('msg').textContent = 'パスをコピーしました。'; };
 }
-$('items').addEventListener('click', e => { const it = e.target.closest('.item'); if (it) select(+it.dataset.i); });
+$('items').addEventListener('click', e => {
+  const fb = e.target.closest('.foldbtn');
+  if (fb) { e.preventDefault(); const l = fb.closest('.item').querySelector('.foldlist'); l.hidden = !l.hidden; fb.textContent = fb.textContent.replace(/[▸▾]/, l.hidden ? '▸' : '▾'); return; }
+  const sb = e.target.closest('.sub'); if (sb) { select(+sb.dataset.i, +sb.dataset.k); return; }
+  const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
+});
 // ↑↓ キー: 一覧のスクロールではなく、前後の文書を選ぶ（Home / End は先頭・末尾）
 document.addEventListener('keydown', e => {
   if (!last || !last.results.length || e.altKey || e.ctrlKey || e.metaKey) return;
