@@ -36,7 +36,8 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .thumbs figcaption { font-size: 11px; color: var(--muted, #888); word-break: break-all; }
 .thumbs .big { width: 160px; height: 60px; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; }
 .item.att { padding-left: 30px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); }
-.item .fold a { color: var(--accent); text-decoration: none; }
+.item .fold { margin-top: 3px; }
+.item .fold a { display: inline-block; color: var(--accent); font-weight: 600; text-decoration: none; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .item .foldlist { margin: 2px 0 0 14px; }
 .item .sub { padding: 3px 6px; font-size: 13px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; }
 .item .sub.sel, .item .sub:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
@@ -125,13 +126,13 @@ async function refreshState() {
 const PAGE = 200;
 function itemHtml(x, i) {
   return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t">${esc(x.title)}</div>
-    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
+    <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
 }
 function quotedHtml(x, i) {                                  // 「ほか N 通に引用」（引用のほうを、たたんでいる）
   const q = x.quoted_in; if (!q || !q.length) return '';
-  return `<div class="m fold"><a href="#" class="foldbtn" data-i="${i}">ほか ${q.length} 通に引用 ▸</a></div><div class="foldlist" hidden>` +
+  return `<div class="m fold"><a href="#" class="foldbtn" data-i="${i}">▸ ほか ${q.length} 通に引用（クリックで開く）</a></div><div class="foldlist" hidden>` +
     q.map((y, k) => `<div class="sub" data-i="${i}" data-k="${k}"><span class="badge">引用</span>${esc(y.title)}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}</div>`).join('') + '</div>';
 }
 function showMore() {                                       // 一覧の終わりに、続きを出すボタンを置く
@@ -212,7 +213,7 @@ async function select(i, k) {
 }
 $('items').addEventListener('click', e => {
   const fb = e.target.closest('.foldbtn');
-  if (fb) { e.preventDefault(); const l = fb.closest('.item').querySelector('.foldlist'); l.hidden = !l.hidden; fb.textContent = fb.textContent.replace(/[▸▾]/, l.hidden ? '▸' : '▾'); return; }
+  if (fb) { e.preventDefault(); const l = fb.closest('.item').querySelector('.foldlist'); l.hidden = !l.hidden; fb.textContent = fb.textContent.replace(/[▸▾]/, l.hidden ? '▸' : '▾').replace(/（.*）/, l.hidden ? '（クリックで開く）' : '（クリックで閉じる）'); return; }
   const sb = e.target.closest('.sub'); if (sb) { select(+sb.dataset.i, +sb.dataset.k); return; }
   const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
 });
