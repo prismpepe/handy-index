@@ -524,3 +524,33 @@ def test_フォルダー変換の中身は_添付ではなく元文書で_原本
     d = next(x for x in main if x["title"] == "領収")
     assert hs_source.original_of(d["path"], d["origin"])[0] == orig
     assert next(iter(idx.db.execute("select kind from docs where rel='入出金.md'")))[0] == "フォルダー"
+
+
+def _フォルダー変換の見本(tmp_path):
+    root = str(tmp_path / "v")
+    def doc(rel, folder, title, body, src):
+        orig = str(tmp_path / "原本" / src)
+        os.makedirs(os.path.dirname(orig), exist_ok=True)
+        open(orig, "w", encoding="utf-8").write("x")
+        os.utime(orig, (1700000000, 1700000000))
+        put(root, rel, "<!-- Handy Convert 出典\nsource: %s\npath: %s\ncontainer: %s\nvia: フォルダー\ntype: テキスト\n-->\n# %s\n\n%s\n" % (src, orig, folder, title, body))
+    put(root, "管理.md", "<!-- Handy Convert 出典\nsource: 管理\ntype: フォルダー\n-->\n# 管理\n\n## 内容\n\n| 場所 |\n| --- |\n| 議事録/ |\n")
+    put(root, "管理_files/議事録.md", "<!-- Handy Convert 出典\nsource: 議事録\ntype: フォルダー\nvia: フォルダー\n-->\n# 議事録\n\n## 内容\n\n| 場所 |\n| --- |\n| 第1回.txt |\n")
+    doc("管理_files/議事録_files/第1回.txt.md", "管理 › 議事録", "第1回", "修繕の審議をした。", "第1回.txt")
+    doc("管理_files/議事録_files/第2回.txt.md", "管理 › 議事録", "第2回", "総会の準備をした。", "第2回.txt")
+    doc("管理_files/通知_files/案内.txt.md", "管理 › 通知", "案内", "議事録を掲示します。", "案内.txt")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    return idx
+
+
+def test_フォルダー変換_目次は結果に並べず_フォルダー名でも見つかり_同じフォルダーが続き_日付は原本(tmp_path):
+    idx = _フォルダー変換の見本(tmp_path)
+    r = idx.search("議事録", coll="c", fold=False, order="relevance")
+    assert all(d["kind"] != "フォルダー" for d in r)                         # 目次（案内役）は、並べない
+    assert sorted(d["title"] for d in r) == sorted(["第1回", "第2回", "案内"])      # フォルダー「議事録」の中の 2 件と、本文に語のある 1 件
+    cont = [d["origin"]["container"] for d in r]
+    assert cont.count("管理 › 議事録") == 2 and abs(cont.index("管理 › 議事録") - (len(cont) - 1 - cont[::-1].index("管理 › 議事録"))) == 1      # 同じフォルダーの文書は、続けて並ぶ
+    assert all(d["date"] == hs_index._iso(1700000000) for d in r)               # 日付は、変換した日でなく、原本の更新日
+    assert {d["title"] for d in idx.search("議事録", coll="c", kinds=["フォルダー"], fold=False)} == {"管理", "議事録"}       # 種類で選べば、目次も出る
+    assert len(idx.search("", coll="c", fold=False)) == 3                    # すべて表示でも、目次は並べない

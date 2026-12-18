@@ -218,6 +218,8 @@ class Themes:
         if d is None:
             return "", ""
         rel = d["rel"].replace("\\", "/")
+        if '"via": "フォルダー"' in (d["origin"] or ""):
+            return d["date"] or "", ""                                    # フォルダーの中の文書は、それ自身の日付（目次の日付ではない）
         for mark in ("_attachments/", "_files/"):
             i = rel.find(mark)
             if i >= 0:
@@ -239,7 +241,16 @@ class Themes:
             words = []
         return {"rel": c["rel"], "line": c["line"], "heading": c["heading"] or "", "note": c["note"] or "", "missing": d is None, "words": words,
                 "title": d["title"] if d else c["rel"], "date": self._when(coll, d)[0], "from": self._when(coll, d)[1],
-                "kind": d["kind"] if d else "", "path": d["path"] if d else "", "text": sec["text"] if sec else ""}
+                "kind": d["kind"] if d else "", "path": d["path"] if d else "", "text": sec["text"] if sec else "", "place": self._place(d)}
+
+    @staticmethod
+    def _place(d):
+        """フォルダーの変換で作った文書の、元の場所（フォルダーの階層）。それ以外は空。"""
+        try:
+            o = json.loads(d["origin"] or "{}") if d else {}
+        except ValueError:
+            return ""
+        return o.get("container", "") if o.get("via") == "フォルダー" else ""
 
     @staticmethod
     def _key(line):
@@ -329,7 +340,7 @@ class Themes:
             note = ("\n\nメモ: " + c["note"]) if c["note"] else ""
             return "### %s\n\n%s\n\n出典: %s%s\n\n" % (self._plain(c["title"]) + (("　" + date) if date else ""), quote, src, note)
         who = masker.who(c["from"]) if c["from"] else ""
-        meta = " ／ ".join(x for x in (("日付: " + date) if date else "", ("差出人: " + who) if who else "", "種類: " + c["kind"] if c["kind"] else "") if x)
+        meta = " ／ ".join(x for x in (("日付: " + date) if date else "", ("差出人: " + who) if who else "", "種類: " + c["kind"] if c["kind"] else "", ("場所: " + masker.apply(self._plain(c["place"]))) if c.get("place") else "") if x)
         if mode == "list":
             ex, more = self._excerpt(c, seen, 70)
             first = self._clean(ex[0]) if ex else ""

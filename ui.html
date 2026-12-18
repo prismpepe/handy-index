@@ -66,6 +66,8 @@ details.notes .note { padding-left: 0; }
 .item .fold a { display: inline-block; color: var(--accent); font-weight: 600; text-decoration: none; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .item .foldlist { margin: 2px 0 0 14px; }
 .muted { color: var(--muted); }
+.fhead { padding: 6px 10px; font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, transparent); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; }
+.item.infolder { margin-left: 14px; }
 .item .sub { padding: 3px 6px; font-size: 13px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; }
 .item .sub.sel, .item .sub:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
@@ -202,8 +204,15 @@ async function refreshState() {
   if ($('fColl').value) loadThemes();
 }
 const PAGE = 200;
+const inFolder = x => x && x.origin && x.origin.via === 'フォルダー' ? (x.origin.container || '') : '';
+function folderHead(x, i) {                                  // フォルダーの変換の文書: 同じフォルダーの文書を、見出し（📁 階層）の下にまとめて並べる
+  const c = inFolder(x);
+  if (!c || (i > 0 && inFolder(last.results[i - 1]) === c)) return '';
+  const n = last.results.filter(y => inFolder(y) === c).length;
+  return `<div class="fhead">📁 ${esc(c)}<span class="muted">　${n} 件${last.total > last.results.length ? '以上' : ''}</span></div>`;
+}
 function itemHtml(x, i) {
-  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
+  return folderHead(x, i) + `<div class="item${x.is_att ? ' att' : ''}${inFolder(x) ? ' infolder' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;

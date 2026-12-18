@@ -54,6 +54,7 @@ def _item(th, coll, d, words, detail):
         pts = [th._clean(u) for u in lines if th._clean(u)]
     it = {"title": cd["title"], "kind": cd["kind"], "date": (cd["date"] or "")[:19], "from": cd["from"], "rel": d["rel"],
           "heading": cd["heading"], "line": d["line"], "path": cd["path"],
+          "folder": (d.get("origin") or {}).get("container") if (d.get("origin") or {}).get("via") == "フォルダー" else None,
           "source": th._url(cd["path"]) if cd["path"] else "", "points": pts}
     if d.get("quoted_in"):
         it["quoted_in"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["quoted_in"]]

@@ -15,7 +15,7 @@ import hs_query
 import hs_text
 
 MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
-SCHEMA_VERSION = 3          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
+SCHEMA_VERSION = 4          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -170,6 +170,13 @@ class Index:
         info = hs_doc.read(path, text)
         mail = info["mail"]
         date = (_mail_date(mail["date"]) if mail else None) or _iso(st.st_mtime)
+        org = info["origin"] or {}
+        in_folder = org.get("via") == "フォルダー"
+        if in_folder and not mail and org.get("path"):
+            try:
+                date = _iso(os.stat(org["path"]).st_mtime)          # フォルダーの変換: 変換した日ではなく、元のファイルの更新日
+            except OSError:
+                pass
         cur = self.db.execute(
             "INSERT INTO docs (coll, path, rel, mtime, size, kind, title, date, mail_from, mail_to, has_attach, unsearchable, origin, notes, attachments)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -183,7 +190,7 @@ class Index:
             c = self.db.execute("INSERT INTO sec (doc_id, ord, heading, line, text) VALUES (?,?,?,?,?)", (doc_id, k, heading, line, body))
             # 題とファイル名も、最初の区画の見出しに足して、題・ファイル名で見つかるようにする（Editor / Viewer の一覧の検索と同じ）
             stem = os.path.basename(path)[:-3]
-            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem) if x))
+            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem, org.get("container") if in_folder else "") if x))      # フォルダーの中の文書は、フォルダーの名前でも見つかる
             self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(h), hs_text.index_text(body)))
 
     # ---- 検索 ----
@@ -215,6 +222,8 @@ class Index:
             where.append("d.coll=?"); args.append(coll)
         if kinds:
             where.append("d.kind IN (%s)" % ",".join("?" * len(kinds))); args += list(kinds)
+        if not kinds or "フォルダー" not in kinds:
+            where.append("d.kind <> 'フォルダー'")                      # 階層ごとの目次は、案内役なので、結果には並べない（種類で「フォルダー」を選べば、出る）
         if date_from:
             where.append("d.date>=?"); args.append(date_from)
         if date_to:
@@ -380,13 +389,22 @@ class Index:
         if not results:
             return
         parent_date = {}
+        folder_docs = {}
         for r in self.db.execute("SELECT rel, date FROM docs" + (" WHERE coll=?" if coll else ""), [coll] if coll else []):
             f, att = self._family(r["rel"])
             if not att:
                 parent_date[f] = r["date"] or ""
         for d in results:
-            d["_fam"], d["is_att"] = (d["rel"].lower(), False) if d["origin"].get("via") == "フォルダー" else self._family(d["rel"])      # フォルダーの中身は、1 つずつが、元文書
+            if d["origin"].get("via") == "フォルダー":                    # フォルダーの中身は、元文書。同じフォルダーの文書を、続けて並べる
+                d["_fam"], d["is_att"] = "\x01" + (d["origin"].get("container") or "").lower(), False
+                folder_docs.setdefault(d["_fam"], []).append(d)
+            else:
+                d["_fam"], d["is_att"] = self._family(d["rel"])
             d["_fd"] = parent_date.get(d["_fam"], d["date"] or "")
+        for ds in folder_docs.values():
+            top = max(x["date"] or "" for x in ds)
+            for x in ds:
+                x["_fd"] = top                                          # フォルダーごとに、1 つの日付（新しい順・古い順で、バラバラにならない）
         results.sort(key=lambda d: (d["is_att"], d["rel"]))                   # 家族の中: 元文書が先、添付は名前順
         results.sort(key=lambda d: d["_fam"])
         if order == "newest":
