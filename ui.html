@@ -66,8 +66,11 @@ details.notes .note { padding-left: 0; }
 .item .fold a { display: inline-block; color: var(--accent); font-weight: 600; text-decoration: none; padding: 1px 8px; border: 1px solid var(--accent); border-radius: 10px; }
 .item .foldlist { margin: 2px 0 0 14px; }
 .muted { color: var(--muted); }
-.fhead { padding: 6px 10px; font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, transparent); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 1; }
-.item.infolder { margin-left: 14px; }
+.fhead { padding: 5px 10px; font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, transparent); border-bottom: 1px solid var(--border); cursor: pointer; user-select: none; }
+.fhead .car { display: inline-block; width: 1.1em; color: var(--muted); }
+.fhead .fpick { margin-right: 6px; }
+.fbody { margin-left: 14px; border-left: 2px solid color-mix(in srgb, var(--accent) 25%, transparent); }
+.fnode.collapsed > .fbody { display: none; }
 .item .sub { padding: 3px 6px; font-size: 13px; border-left: 3px solid color-mix(in srgb, var(--accent) 35%, transparent); cursor: pointer; }
 .item .sub.sel, .item .sub:hover { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
 .item.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
@@ -116,7 +119,7 @@ progress { flex: 1; }
 </div>
 <div id="main">
   <div id="list"><div id="summary">　</div>
-    <div id="bulk" hidden><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><button class="primary" id="bkAdd">選んだ検索結果を、まとめに追加...</button><span id="bkCount" class="roots"></span></div>
+    <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><button class="primary" id="bkAdd">選んだ検索結果を、まとめに追加...</button><span id="bkCount" class="roots"></span></div>
     <div id="items"></div>
     <div id="welcome"><h2>はじめに</h2>
       <ol><li>右上の「検索の対象・索引...」で、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
@@ -205,14 +208,49 @@ async function refreshState() {
 }
 const PAGE = 200;
 const inFolder = x => x && x.origin && x.origin.via === 'フォルダー' ? (x.origin.container || '') : '';
-function folderHead(x, i) {                                  // フォルダーの変換の文書: 同じフォルダーの文書を、見出し（📁 階層）の下にまとめて並べる
-  const c = inFolder(x);
-  if (!c || (i > 0 && inFolder(last.results[i - 1]) === c)) return '';
-  const n = last.results.filter(y => inFolder(y) === c).length;
-  return `<div class="fhead">📁 ${esc(c)}<span class="muted">　${n} 件${last.total > last.results.length ? '以上' : ''}</span></div>`;
+const collapsed = new Set();                                  // たたんだ階層（パス）。続きを表示しても、検索し直しても、保つ
+function treeHtml(a, b) {                                      // フォルダーの変換の文書: 階層（フォルダー ▸ サブフォルダー ▸ 文書）を、たためる木にする
+  const res = last.results, root = { kids: new Map(), docs: [] };
+  for (let i = a; i < b; i++) {
+    let node = root, path = '';
+    for (const p of inFolder(res[i]).split(' › ')) {
+      path = path ? path + ' › ' + p : p;
+      if (!node.kids.has(p)) node.kids.set(p, { name: p, path, kids: new Map(), docs: [], n: 0 });
+      node = node.kids.get(p); node.n++;
+    }
+    node.docs.push(i);
+  }
+  const more = last.total > res.length ? '以上' : '';
+  const draw = node => [...node.kids.values()].map(k =>
+    `<div class="fnode${collapsed.has(k.path) ? ' collapsed' : ''}" data-path="${esc(k.path)}"><div class="fhead"><input type="checkbox" class="fpick" title="このフォルダーの文書を、まとめに追加する検索結果に含める（外すと、含めません）"><span class="car">${collapsed.has(k.path) ? '▸' : '▾'}</span> 📁 ${esc(k.name)}<span class="muted">　${k.n} 件${more}</span></div>` +
+    `<div class="fbody">${draw(k)}${k.docs.map(i => itemHtml(res[i], i)).join('')}</div></div>`).join('');
+  return draw(root);
+}
+function renderItems() {                                       // 一覧を、結果の順に組み立てる（フォルダーの文書の連なりは、木にする）
+  const res = last.results; let html = '', i = 0;
+  while (i < res.length) {
+    if (!inFolder(res[i])) { html += itemHtml(res[i], i); i++; continue; }
+    let j = i; while (j < res.length && inFolder(res[j])) j++;
+    html += treeHtml(i, j); i = j;
+  }
+  $('items').innerHTML = html;
+  document.querySelectorAll('.item').forEach(e => e.classList.toggle('sel', +e.dataset.i === selIdx));
+  refreshFpicks(); showMore();
+  $('bkFold').hidden = $('bkUnfold').hidden = !document.querySelector('.fnode');
+}
+function refreshFpicks() {                                     // フォルダーのチェック: 中の文書が、すべて含まれていればオン、一部ならどちらでもない
+  document.querySelectorAll('.fnode').forEach(n => {
+    const ps = [...n.querySelectorAll('.pick')], on = ps.filter(p => p.checked).length, c = n.querySelector(':scope > .fhead .fpick');
+    c.checked = on === ps.length; c.indeterminate = on > 0 && on < ps.length;
+  });
+}
+function nextVisible(i, dir) {                                 // たたまれた階層の中の文書は、飛ばす
+  const res = last.results;
+  for (let j = i + dir; j >= 0 && j < res.length; j += dir) { const e = document.querySelector(`.item[data-i="${j}"]`); if (e && e.offsetParent !== null) return j; }
+  return i;
 }
 function itemHtml(x, i) {
-  return folderHead(x, i) + `<div class="item${x.is_att ? ' att' : ''}${inFolder(x) ? ' infolder' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
+  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
@@ -243,15 +281,14 @@ async function doSearch(more) {
     const base = last.results.length;
     last.results = last.results.concat(r.results); last.total = r.total; last.count = last.results.length;
     const box = $('moreBox'); if (box) box.remove();
-    $('items').insertAdjacentHTML('beforeend', r.results.map((x, k) => itemHtml(x, base + k)).join(''));
+    renderItems();
     setSummary(last.total > last.count ? `${last.total} 件のうち、${last.count} 件を表示しています` : `${last.count} 件`);
     showMore();
     return;
   }
   excluded.clear(); last = r; last.regex = p.regex; last.case = p.case; words = r.words;
   setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : '') + (r.versions ? `（版違いの同じ記述 ${r.versions} 件も、まとめています）` : ''));
-  $('items').innerHTML = r.results.map((x, i) => itemHtml(x, i)).join('');
-  showMore(); bulkCount();
+  selIdx = -1; renderItems(); bulkCount();
   $('detail').innerHTML = '';
   if (r.results.length) select(0);
 }
@@ -305,13 +342,24 @@ $('items').addEventListener('click', e => {
   const fb = e.target.closest('.foldbtn');
   if (fb) { e.preventDefault(); const l = fb.closest('.fold').nextElementSibling; l.hidden = !l.hidden; fb.textContent = fb.textContent.replace(/[▸▾]/, l.hidden ? '▸' : '▾').replace(/（クリック.*）/, l.hidden ? '（クリックで開く）' : '（クリックで閉じる）'); return; }
   const sb = e.target.closest('.sub'); if (sb) { select(+sb.dataset.i, +sb.dataset.k, sb.dataset.g); return; }
-  if (e.target.classList.contains('pick')) return;
+  if (e.target.classList.contains('pick') || e.target.classList.contains('fpick')) return;
+  const fh = e.target.closest('.fhead');
+  if (fh) { const n = fh.parentElement, p = n.dataset.path; n.classList.toggle('collapsed'); n.classList.contains('collapsed') ? collapsed.add(p) : collapsed.delete(p); fh.querySelector('.car').textContent = n.classList.contains('collapsed') ? '▸' : '▾'; return; }
   const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
 });
 function bulkCount() { if (!last) return 0; const n = last.total - excluded.size; $('bkCount').textContent = `${n} 件（検索結果のうち、外した ${excluded.size} 件を除く）`; $('bulk').hidden = !last.total; return n; }
-$('items').addEventListener('change', e => { if (!e.target.classList.contains('pick')) return; const id = +e.target.dataset.doc; if (e.target.checked) excluded.delete(id); else excluded.add(id); bulkCount(); });
-$('bkAll').onclick = () => { excluded.clear(); document.querySelectorAll('.pick').forEach(c => c.checked = true); bulkCount(); };
-$('bkNone').onclick = () => { last.results.forEach(x => excluded.add(x.doc_id)); document.querySelectorAll('.pick').forEach(c => c.checked = false); bulkCount(); };
+$('items').addEventListener('change', e => {
+  if (e.target.classList.contains('fpick')) {                  // フォルダーのチェック: 中の文書を、まとめて、含める・外す
+    const on = e.target.checked;
+    e.target.closest('.fnode').querySelectorAll('.pick').forEach(p => { p.checked = on; const id = +p.dataset.doc; on ? excluded.delete(id) : excluded.add(id); });
+    refreshFpicks(); bulkCount(); return;
+  }
+  if (!e.target.classList.contains('pick')) return; const id = +e.target.dataset.doc; if (e.target.checked) excluded.delete(id); else excluded.add(id); refreshFpicks(); bulkCount(); });
+$('bkAll').onclick = () => { excluded.clear(); document.querySelectorAll('.pick').forEach(c => c.checked = true); refreshFpicks(); bulkCount(); };
+$('bkNone').onclick = () => { last.results.forEach(x => excluded.add(x.doc_id)); document.querySelectorAll('.pick').forEach(c => c.checked = false); refreshFpicks(); bulkCount(); };
+const foldAll = on => { document.querySelectorAll('.fnode').forEach(n => { n.classList.toggle('collapsed', on); const p = n.dataset.path; on ? collapsed.add(p) : collapsed.delete(p); n.querySelector(':scope > .fhead .car').textContent = on ? '▸' : '▾'; }); };
+$('bkFold').onclick = () => foldAll(true);
+$('bkUnfold').onclick = () => foldAll(false);
 // ↑↓ キー: 一覧のスクロールではなく、前後の文書を選ぶ（Home / End は先頭・末尾）
 document.addEventListener('keydown', e => {
   if (!last || !last.results.length || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -321,8 +369,8 @@ document.addEventListener('keydown', e => {
   if (t === 'INPUT' && (e.key === 'Home' || e.key === 'End')) return;               // 検索欄の中では、文字のカーソル移動に使う
   const n = last.results.length;
   let i = selIdx;
-  if (e.key === 'ArrowDown') i = Math.min(n - 1, i + 1);
-  else if (e.key === 'ArrowUp') i = Math.max(0, i - 1);
+  if (e.key === 'ArrowDown') i = nextVisible(i, 1);
+  else if (e.key === 'ArrowUp') i = nextVisible(i, -1);
   else if (e.key === 'Home') i = 0;
   else if (e.key === 'End') i = n - 1;
   else return;

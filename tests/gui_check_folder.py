@@ -50,9 +50,35 @@ def run():
         js("document.getElementById('q').value='議事録'; document.getElementById('btnGo').click()"); time.sleep(1.5)
         check('結果は、文書だけ（目次は並ばない）', js("[...document.querySelectorAll('.item .badge:first-child')].map(e => e.textContent).filter(t => t === 'フォルダー').length"), 0)
         check('文書が 4 件', js("document.querySelectorAll('.item').length"), 4)
-        heads = js("[...document.querySelectorAll('.fhead')].map(e => e.textContent.replace(/\\s+/g, ' ').trim())")
-        check('フォルダーの見出しが、階層で出る', sorted(heads), sorted(['📁 管理組合 › 議事録 › 2025 › 10 1 件', '📁 管理組合 › 議事録 › 2025 › 11 1 件', '📁 管理組合 › 議事録 › 2026 › 01 1 件', '📁 管理組合 › 通知 › 2025 › 10 1 件']))
-        check('文書は、見出しの下に、字下げされる', js("document.querySelectorAll('.item.infolder').length"), 4)
+        paths = js("[...document.querySelectorAll('.fnode')].map(e => e.dataset.path)")
+        check('フォルダーの階層が、木になる（親の下に、子）', sorted(paths), sorted(['管理組合', '管理組合 › 議事録', '管理組合 › 議事録 › 2025', '管理組合 › 議事録 › 2025 › 10', '管理組合 › 議事録 › 2025 › 11',
+                                                              '管理組合 › 議事録 › 2026', '管理組合 › 議事録 › 2026 › 01', '管理組合 › 通知', '管理組合 › 通知 › 2025', '管理組合 › 通知 › 2025 › 10']))
+        check('子のフォルダーは、親の body の中にある', js("document.querySelectorAll('.fnode[data-path=\"管理組合 › 議事録\"] > .fbody > .fnode').length"), 2)
+        check('見出しに、その下の文書の件数が出る', js("[...document.querySelectorAll('.fnode')].filter(e => e.dataset.path === '管理組合' || e.dataset.path === '管理組合 › 議事録').map(e => e.querySelector(':scope > .fhead .muted').textContent.trim())"), ['4 件', '3 件'])
+        # たたむ・開く
+        sel = ".fnode[data-path=\"管理組合 › 議事録\"]"
+        js("document.querySelector('%s > .fhead').click()" % sel); time.sleep(.3)
+        check('見出しをクリックすると、たためる（中の文書が、隠れる）', js("document.querySelectorAll('.item').length - [...document.querySelectorAll('.item')].filter(e => e.offsetParent !== null).length"), 3)
+        check('たたんだ見出しは、▸ になる', js("document.querySelector('%s > .fhead .car').textContent" % sel), '▸')
+        js("document.getElementById('btnGo').click()"); time.sleep(1.5)
+        check('検索し直しても、たたんだ状態が保たれる', js("document.querySelector('%s').classList.contains('collapsed')" % sel), True)
+        js("document.getElementById('bkUnfold').click()"); time.sleep(.3)
+        check('「階層を開く」で、すべて開く', js("[...document.querySelectorAll('.item')].filter(e => e.offsetParent !== null).length"), 4)
+        js("document.getElementById('bkFold').click()"); time.sleep(.3)
+        check('「階層をたたむ」で、すべてたたむ（最上位だけが見える）', js("[...document.querySelectorAll('.item')].filter(e => e.offsetParent !== null).length"), 0)
+        js("document.getElementById('bkUnfold').click()"); time.sleep(.3)
+        # キー移動は、たたまれた文書を飛ばす
+        js("document.querySelector('.fnode[data-path=\"管理組合 › 議事録 › 2025\"] > .fhead').click()"); time.sleep(.2)
+        js("document.querySelector('.item').click()"); time.sleep(.6)
+        first = js("selIdx")
+        js("document.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowDown', bubbles:true, cancelable:true}))"); time.sleep(.6)
+        check('↓ キーは、たたまれた階層の文書を、飛ばす', js("document.querySelector('.item.sel').offsetParent !== null"), True)
+        js("document.getElementById('bkUnfold').click()"); time.sleep(.2)
+        # フォルダーのチェック: 中の文書を、まとめて外す
+        js("document.querySelector('.fnode[data-path=\"管理組合 › 通知\"] > .fhead .fpick').click()"); time.sleep(.3)
+        check('フォルダーのチェックを外すと、中の文書が、まとめて外れる', js("document.getElementById('bkCount').textContent.includes('外した 1 件')"), True)
+        check('一部だけ外れた親は、「どちらでもない」', js("document.querySelector('.fnode[data-path=\"管理組合\"] > .fhead .fpick').indeterminate"), True)
+        js("document.querySelector('.fnode[data-path=\"管理組合 › 通知\"] > .fhead .fpick').click()"); time.sleep(.3)
         js("document.querySelector('.item').click()"); time.sleep(0.8)
         check('「元の文書を開く」が使える（原本が、元の場所にある）', js("!document.getElementById('bOrig').disabled"), True)
         # まとめに追加 → 書き出し
