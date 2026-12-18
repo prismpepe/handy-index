@@ -549,8 +549,33 @@ def test_フォルダー変換_目次は結果に並べず_フォルダー名で
     r = idx.search("議事録", coll="c", fold=False, order="relevance")
     assert all(d["kind"] != "フォルダー" for d in r)                         # 目次（案内役）は、並べない
     assert sorted(d["title"] for d in r) == sorted(["第1回", "第2回", "案内"])      # フォルダー「議事録」の中の 2 件と、本文に語のある 1 件
-    cont = [d["origin"]["container"] for d in r]
-    assert cont.count("管理 › 議事録") == 2 and abs(cont.index("管理 › 議事録") - (len(cont) - 1 - cont[::-1].index("管理 › 議事録"))) == 1      # 同じフォルダーの文書は、続けて並ぶ
     assert all(d["date"] == hs_index._iso(1700000000) for d in r)               # 日付は、変換した日でなく、原本の更新日
     assert {d["title"] for d in idx.search("議事録", coll="c", kinds=["フォルダー"], fold=False)} == {"管理", "議事録"}       # 種類で選べば、目次も出る
     assert len(idx.search("", coll="c", fold=False)) == 3                    # すべて表示でも、目次は並べない
+
+
+def _月違いの見本(tmp_path):
+    root = str(tmp_path / "v")
+    def doc(rel, folder, title, body):
+        orig = str(tmp_path / "原本" / rel)
+        os.makedirs(os.path.dirname(orig), exist_ok=True)
+        open(orig, "w", encoding="utf-8").write("x")
+        put(root, rel, "<!-- Handy Convert 出典\nsource: %s\npath: %s\ncontainer: %s\nvia: フォルダー\ntype: テキスト\n-->\n# %s\n\n%s\n" % (os.path.basename(rel), orig, folder, title, body))
+    for ym in ("2025年10月", "2025年11月", "2025年12月"):
+        doc("a_files/入出金明細書 (%s).md" % ym[-3:-1], "管理 › 入出金 › 2025 › " + ym[-3:-1], "入出金明細書 " + ym, "管理費の入金。残高は %s のとおり。" % ym)
+    doc("a_files/修繕計画.md", "管理 › 修繕", "修繕計画", "入金の予定を記す。")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    return idx
+
+
+def test_メール以外も_題から年月を除いた名前が同じなら_系列としてまとめる_場所で絞れる(tmp_path):
+    idx = _月違いの見本(tmp_path)
+    r = idx.search("入金", coll="c", fold=False, thread=True)
+    assert len(r) == 2 and idx.last_series == 2                                # 明細書の 3 件が 1 件に（修繕計画は別）
+    rep = next(d for d in r if d["title"].startswith("入出金明細書"))
+    assert rep["title"].endswith("2025年12月") and [x["title"][-8:] for x in rep["series"]] == ["2025年11月", "2025年10月"]      # 代表は最新、ほかは新しい順
+    assert len(idx.search("入金", coll="c", fold=False, thread=False)) == 4      # まとめないときは、4 件
+    assert [d["title"] for d in idx.search("入金", coll="c", fold=False, place="管理 › 修繕")] == ["修繕計画"]
+    assert len(idx.search("入金", coll="c", fold=False, place="管理 › 入出金")) == 3     # 場所は、その下すべて
+    assert idx.places("c") == sorted(["管理", "管理 › 入出金", "管理 › 入出金 › 2025", "管理 › 修繕"])

@@ -14,7 +14,7 @@ import handy_search
 work = pathlib.Path(tempfile.mkdtemp(prefix='hs_folder_'))
 root = work / '管理組合'
 for rel, txt in [('議事録/2025/10/第1回理事会議事録.txt', '第1回理事会の議事録です。修繕について審議した。'), ('議事録/2025/11/第2回理事会議事録.txt', '第2回理事会の議事録です。総会の準備。'),
-                 ('議事録/2026/01/臨時総会議事録.txt', '臨時総会の議事録です。'), ('通知/2025/10/お知らせ.txt', '理事会の議事録を掲示します。')]:
+                 ('議事録/2026/01/臨時総会議事録.txt', '臨時総会の議事録です。'), ('通知/2025/10/お知らせ.txt', '理事会の議事録を掲示します。')] + [('明細/2025/%s/入出金明細書 2025年%s月.txt' % (m, m), '入出金の確認。残高は %s 月のとおり。' % m) for m in ('10', '11', '12')]:
     p = root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(txt, encoding='utf-8')
 out = work / 'out'
 convert_cli.write_result(converter.convert(str(root), source_info=True), str(root), str(out), True, stem='管理組合')
@@ -45,11 +45,23 @@ def run():
         api.add_collection('管理組合', [str(out)])
         js("renderColls()"); time.sleep(0.5)
         js("document.querySelector('[data-act=upd]').click()")
-        check('索引ができる（階層ごとの目次 10 + 文書 4 = 14 件）', waitfor("document.querySelector('#collList').textContent.includes('14 件を索引済み')", 30), True)
-        js("document.getElementById('cClose').click()"); time.sleep(0.5)
+        check('索引ができる（階層ごとの目次 15 + 文書 7 = 22 件）', waitfor("document.querySelector('#collList').textContent.includes('22 件を索引済み')", 30), True)
+        js("document.getElementById('cClose').click(); document.getElementById('fThread').checked = false"); time.sleep(0.5)
         js("document.getElementById('q').value='議事録'; document.getElementById('btnGo').click()"); time.sleep(1.5)
         check('結果は、文書だけ（目次は並ばない）', js("[...document.querySelectorAll('.item .badge:first-child')].map(e => e.textContent).filter(t => t === 'フォルダー').length"), 0)
+        check('ふつうは、平らに並ぶ（木にならない）', js("document.querySelectorAll('.fnode').length"), 0)
+        check('「場所」の絞り込みが出る', js("!document.getElementById('placeBox').hidden && [...document.querySelectorAll('#fPlace option')].some(o => o.textContent === '管理組合 › 明細')"), True)
         check('文書が 4 件', js("document.querySelectorAll('.item').length"), 4)
+        js("document.getElementById('fThread').checked = true; document.getElementById('q').value='残高'; document.getElementById('btnGo').click()"); time.sleep(1.5)
+        check('月違いの明細書が、系列として、1 件にまとまる', js("document.querySelectorAll('.item').length"), 1)
+        check('代表は、いちばん新しい月', js("document.querySelector('.item .t').textContent.includes('12月')"), True)
+        check('「同じ名前の系列、ほか 2 件」が出る', js("document.querySelector('.item .foldbtn').textContent.includes('同じ名前の系列、ほか 2 件')"), True)
+        js("document.querySelector('.item .foldbtn').click()"); time.sleep(.3)
+        check('開くと、ほかの月（場所つき）が出る', js("[...document.querySelectorAll('.item .sub')].map(e => e.textContent).filter(t => t.includes('管理組合 › 明細 › 2025 ›')).length"), 2)
+        js("document.getElementById('fPlace').value = '管理組合 › 議事録'; document.getElementById('fPlace').dispatchEvent(new Event('change'))"); time.sleep(1.2)
+        check('場所で絞ると、その下だけ（残高は、議事録の下に無い）', js("document.querySelectorAll('.item').length"), 0)
+        js("document.getElementById('fThread').checked = false; document.getElementById('fPlace').value = ''; document.getElementById('fPlace').dispatchEvent(new Event('change')); document.getElementById('q').value='議事録'; document.getElementById('btnGo').click()"); time.sleep(1.5)
+        js("document.getElementById('fTree').click()"); time.sleep(1.5)
         paths = js("[...document.querySelectorAll('.fnode')].map(e => e.dataset.path)")
         check('フォルダーの階層が、木になる（親の下に、子）', sorted(paths), sorted(['管理組合', '管理組合 › 議事録', '管理組合 › 議事録 › 2025', '管理組合 › 議事録 › 2025 › 10', '管理組合 › 議事録 › 2025 › 11',
                                                               '管理組合 › 議事録 › 2026', '管理組合 › 議事録 › 2026 › 01', '管理組合 › 通知', '管理組合 › 通知 › 2025', '管理組合 › 通知 › 2025 › 10']))

@@ -206,7 +206,7 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False):
+               unsearchable_only=False, folder=None, place=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
@@ -240,6 +240,10 @@ class Index:
             where.append("d.unsearchable=1")
         if folder:
             where.append("d.rel LIKE ?"); args.append(folder.strip("/").replace("\\", "/") + "/%")
+        if place:                                                  # 場所（フォルダー変換の階層。「管理 › 入出金」なら、その下すべて）
+            pl = place.strip()
+            where.append("(json_extract(d.origin, '$.container') = ? OR json_extract(d.origin, '$.container') LIKE ? ESCAPE '\\')")
+            args += [pl, pl.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + " › %"]
         cond = (" AND " + " AND ".join(where)) if where else ""
         results = []
         if rx is not None:
@@ -285,6 +289,7 @@ class Index:
         if fold:
             results = self._fold_quotes(results)
         self.last_threaded = 0
+        self.last_series = 0
         if thread:
             results = self._thread(results)
         self.last_total = len(results)
@@ -292,6 +297,16 @@ class Index:
         self.last_versions = sum(len(d.get("same_in", ())) for d in results)
         self._group(results, order, coll)
         return results[offset:offset + limit]
+
+    def places(self, coll=None, depth=3):
+        """フォルダー変換の文書の場所（container）を、上から depth 段までの形で、重ならないように並べる（絞り込みの選択肢）。"""
+        out = set()
+        q = "SELECT DISTINCT json_extract(origin, '$.container') AS c FROM docs WHERE origin LIKE '%\"via\": \"フォルダー\"%'" + (" AND coll=?" if coll else "")
+        for (c,) in self.db.execute(q, (coll,) if coll else ()):
+            parts = (c or "").split(" › ")
+            for i in range(1, min(len(parts), depth) + 1):
+                out.add(" › ".join(parts[:i]))
+        return sorted(out)
 
     _RE_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|(re|fw|fwd)\s+)+", re.I)
     THREAD_GAP_DAYS = 90
@@ -332,7 +347,44 @@ class Index:
                 rep["thread"] = [d for d in ch if d is not rep]
                 gone.update(id(d) for d in rep["thread"])
         self.last_threaded = len(gone)
+        gone |= self._series(results)
         return [d for d in results if id(d) not in gone]
+
+    _RE_SERIES = [re.compile(p) for p in (
+        r"[（(]\s*\d+\s*[）)]",                                  # (10)
+        r"\d{4}\s*[年\-/._]\s*\d{1,2}\s*月?",                     # 2025年10月・2025-10
+        r"第\s*\d+\s*[回号期次版章]", r"v\s*\d+(\.\d+)*", r"\d+(\.\d+)+",   # 第3回・v2・1.2.3
+        r"\d+\s*[年月日号回]", r"\d+")]
+
+    @classmethod
+    def series_key(cls, title):
+        """題から、年月・連番・版の数字を除いたもの（同じ名前の系列かを見る鍵）。短すぎるものは、空（まとめない）。"""
+        t = hs_text.normalize(title or "")
+        for rx in cls._RE_SERIES:
+            t = rx.sub(" ", t)
+        t = re.sub(r"[\s_\-・.,、。:：()（）\[\]【】]+", "", t)
+        return t if len(t) >= 3 else ""
+
+    def _series(self, results):
+        """メール以外の文書を、同じ名前の系列（題から年月・連番・版を除いたものが同じ。種類と文書の集まりも同じ）ごとに 1 件にまとめる。
+        代表は、いちばん新しい文書。ほかは「series」に、新しい順に入れる（消さない）。"""
+        groups = {}
+        for d in results:
+            if d["kind"] in ("メール", "フォルダー") or d["is_att_hint"]:
+                continue
+            k = self.series_key(d["title"])
+            if k:
+                groups.setdefault((d["coll"], d["kind"], k), []).append(d)
+        gone = set()
+        for ds in groups.values():
+            if len(ds) < 2:
+                continue
+            ds.sort(key=lambda d: (d["date"] or "", d["rel"]), reverse=True)
+            rep = ds[0]
+            rep["series"] = ds[1:]
+            gone.update(id(d) for d in ds[1:])
+        self.last_series = len(gone)
+        return gone
 
     @staticmethod
     def _fold_quotes(results):
@@ -389,22 +441,16 @@ class Index:
         if not results:
             return
         parent_date = {}
-        folder_docs = {}
         for r in self.db.execute("SELECT rel, date FROM docs" + (" WHERE coll=?" if coll else ""), [coll] if coll else []):
             f, att = self._family(r["rel"])
             if not att:
                 parent_date[f] = r["date"] or ""
         for d in results:
-            if d["origin"].get("via") == "フォルダー":                    # フォルダーの中身は、元文書。同じフォルダーの文書を、続けて並べる
-                d["_fam"], d["is_att"] = "\x01" + (d["origin"].get("container") or "").lower(), False
-                folder_docs.setdefault(d["_fam"], []).append(d)
+            if d["origin"].get("via") == "フォルダー":                    # フォルダーの中身は、元文書。1 件ずつ、自分の日付・強さで並べる（階層は、出典に持たせ、画面の「階層で表示」で木にする）
+                d["_fam"], d["is_att"] = "\x01" + d["rel"].lower(), False
             else:
                 d["_fam"], d["is_att"] = self._family(d["rel"])
             d["_fd"] = parent_date.get(d["_fam"], d["date"] or "")
-        for ds in folder_docs.values():
-            top = max(x["date"] or "" for x in ds)
-            for x in ds:
-                x["_fd"] = top                                          # フォルダーごとに、1 つの日付（新しい順・古い順で、バラバラにならない）
         results.sort(key=lambda d: (d["is_att"], d["rel"]))                   # 家族の中: 元文書が先、添付は名前順
         results.sort(key=lambda d: d["_fam"])
         if order == "newest":

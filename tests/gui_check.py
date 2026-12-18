@@ -44,7 +44,7 @@ def run():
     check('対象の一覧に出る', js("document.querySelectorAll('#collList .coll').length >= 1"), True)
     js("document.querySelector('[data-act=upd]').click()")
     check('索引ができる', waitfor("document.querySelector('#collList').textContent.includes('10 件を索引済み')"), True)
-    js("document.getElementById('cClose').click()"); time.sleep(0.5)
+    js("document.getElementById('cClose').click(); document.getElementById('fThread').checked = false"); time.sleep(0.5)      # 同じ名前の系列のまとめは、gui_check_folder.py で確かめる（ここでは、引用・版違いの確認のため、切る）
     js("document.getElementById('q').value='修繕積立金'; document.getElementById('btnGo').click()"); time.sleep(1.2)
     check('検索結果が出る（メールと PDF の 2 件）', js("document.querySelectorAll('.item').length"), 2)
     check('語に印が付く', js("document.querySelectorAll('.item .s mark').length > 0"), True)

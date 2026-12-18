@@ -29,6 +29,7 @@ def parser():
     p.add_argument("--from", dest="date_from")
     p.add_argument("--to", dest="date_to")
     p.add_argument("--sender")
+    p.add_argument("--place")
     p.add_argument("--order", default="relevance", choices=["relevance", "newest", "oldest"])
     p.add_argument("--regex", action="store_true")
     p.add_argument("--case", action="store_true")
@@ -60,6 +61,8 @@ def _item(th, coll, d, words, detail):
         it["quoted_in"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["quoted_in"]]
     if d.get("same_in"):
         it["same_in"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["same_in"]]
+    if d.get("series"):
+        it["series"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19], "folder": (x["origin"].get("container") if x["origin"].get("via") == "フォルダー" else None)} for x in d["series"]]
     if d.get("thread"):
         it["thread"] = [{"title": x["title"], "rel": x["rel"], "date": (x["date"] or "")[:19]} for x in d["thread"]]
     return it
@@ -80,7 +83,7 @@ def run(idx, a):
     q = a.search or ""
     scope = None if a.attach == "both" else a.attach
     try:
-        results = idx.search(q, coll=coll, kinds=a.kind or None, date_from=a.date_from, date_to=a.date_to, sender=a.sender, scope=scope,
+        results = idx.search(q, coll=coll, kinds=a.kind or None, date_from=a.date_from, date_to=a.date_to, sender=a.sender, place=a.place, scope=scope,
                              unsearchable_only=a.unsearchable, order=a.order, limit=max(1, a.limit), offset=max(0, a.offset), regex=a.regex,
                              case=a.case, fold=not a.no_fold, thread=a.thread)
     except hs_query.QueryError as e:
@@ -88,7 +91,7 @@ def run(idx, a):
     words = [] if (a.regex or not q) else hs_query.parse(q)[1]
     th = hs_theme.Themes(idx)
     return {"tool": "Handy Index", "query": q, "collection": coll, "total": idx.last_total, "offset": max(0, a.offset),
-            "count": len(results), "folded": getattr(idx, "last_folded", 0), "versions": getattr(idx, "last_versions", 0), "threaded": getattr(idx, "last_threaded", 0),
+            "count": len(results), "folded": getattr(idx, "last_folded", 0), "versions": getattr(idx, "last_versions", 0), "threaded": getattr(idx, "last_threaded", 0), "series": getattr(idx, "last_series", 0),
             "results": [_item(th, coll, d, words, DETAIL[a.detail]) for d in results]}, 0
 
 
@@ -102,7 +105,7 @@ HELP = """Handy Index（コマンドライン）
   --kind 種類        メール・PDF など（繰り返せる）  --from / --to 2026-01-01   期間
   --sender 語        メールの差出人    --order relevance|newest|oldest
   --regex  --case    正規表現で探す / 大文字小文字を区別    --attach both|main|attach
-  --no-fold          引用の重複を、まとめない      --thread   件名で、やり取りをまとめる
+  --no-fold          引用の重複を、まとめない      --thread   件名・名前で、やり取り・系列をまとめる
   --unsearchable     文字が取れていない書類だけ
   --out ファイル     JSON を、ファイルに書く（なければ、標準出力）
 終了コード: 0 正常 / 1 対象・索引がない / 2 指定の誤り

@@ -111,6 +111,10 @@ class Api:
         return {"version": APP_VERSION, "collections": colls, "prefs": self._prefs(), "update": self.poll_update(),
                 "kinds": [r[0] for r in self.idx.db.execute("SELECT DISTINCT kind FROM docs ORDER BY kind")]}
 
+    def get_places(self, coll):
+        """絞り込みの「場所」の選択肢（フォルダー変換の階層。上から 3 段まで）。"""
+        return self.idx.places(coll or None)
+
     def pick_folder(self):
         return {"path": dialogs.pick_folder(None) or ""}
 
@@ -257,7 +261,7 @@ class Api:
             str(p.get("q") or ""), coll=p.get("coll") or None, kinds=p.get("kinds") or None,
             date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
             scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
-            folder=p.get("folder") or None, order=p.get("order") or "relevance", limit=limit, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=offset,
+            folder=p.get("folder") or None, place=p.get("place") or None, order=p.get("order") or "relevance", limit=limit, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=offset,
             fold=p.get("fold") is not False, thread=bool(p.get("thread")))
 
     def search(self, params):
@@ -270,7 +274,7 @@ class Api:
             applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
-        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "folded": getattr(self.idx, "last_folded", 0), "versions": getattr(self.idx, "last_versions", 0), "threaded": getattr(self.idx, "last_threaded", 0)}
+        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "folded": getattr(self.idx, "last_folded", 0), "versions": getattr(self.idx, "last_versions", 0), "threaded": getattr(self.idx, "last_threaded", 0), "series": getattr(self.idx, "last_series", 0)}
 
     def theme_add_search(self, coll, theme, category, params, excluded=None, with_thread=True):
         """いまの検索の結果すべて（画面に出ていない分も）を、テーマに足す。外したもの（excluded: 文書の id）は除く。
@@ -284,7 +288,7 @@ class Api:
         ex = {int(x) for x in (excluded or [])}
         rows, seen = [], set()
         for d in results:
-            for x in [d] + (d.get("thread") or [] if with_thread else []):
+            for x in [d] + ((d.get("thread") or []) + (d.get("series") or []) if with_thread else []):
                 if x["doc_id"] in ex or x["doc_id"] in seen:
                     continue
                 seen.add(x["doc_id"])

@@ -106,6 +106,7 @@ progress { flex: 1; }
 <div id="filters">
   <label>対象 <select id="fColl"></select></label>
   <label>種類 <select id="fKind"><option value="">すべて</option></select></label>
+  <label id="placeBox" hidden title="フォルダーを変換した文書の、場所（階層）で絞ります。選んだ場所の下すべてが対象です">場所 <select id="fPlace"><option value="">すべて</option></select></label>
   <label>期間 <input type="date" id="fFrom"> ～ <input type="date" id="fTo"></label>
   <label>差出人 <input type="text" id="fSender" size="12"></label>
   <label title="探す欄を、正規表現として読みます（大文字小文字は、右の「区別」で切り替えます。ふつうは区別しません）。索引は使わず、本文をそのまま読むので、語の途中の空白や折り返しも、自分で書けます（例: ダウン\s*ロード）"><input type="checkbox" id="fRe"> 正規表現</label>
@@ -114,7 +115,8 @@ progress { flex: 1; }
   <label title="メールの添付ファイル・zip の中のファイルを、Markdown にした文書"><input type="checkbox" id="fAtt" checked> 添付文書</label>
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
   <label title="同じ内容を、1 件にまとめます（文書は消えません）。メールの引用（「>」の行）が、別のメールにもあるとき: 元のメールの下に「ほか N 通に引用」。メール以外の文書で、一致した行が同じ別の版があるとき: いちばん新しい版の下に「ほか N 版に同じ記述」"><input type="checkbox" id="fFold" checked> 内容でまとめる（引用・版違いの重複）</label>
-  <label title="同じ件名（Re:・Fwd: を除く。日付が 90 日以上離れたものは別）のメールを、やり取りごとに 1 件にまとめます。代表は、いちばん強く一致したメールです。ほかのメールは、その下に日付順に開けます（消えません）"><input type="checkbox" id="fThread" checked> 件名でまとめる（やり取り）</label>
+  <label title="同じ件名（Re:・Fwd: を除く。日付が 90 日以上離れたものは別）のメールを、やり取りごとに 1 件にまとめます。メール以外の文書は、題から年月・連番・版の数字を除いた名前が同じもの（入出金明細書 2025年10月 / 11月 …）を、系列として、いちばん新しい文書の下にまとめます。ほかは、その下に開けます（消えません）"><input type="checkbox" id="fThread" checked> 件名・名前でまとめる（やり取り・系列）</label>
+  <label title="フォルダーを変換した文書を、階層（フォルダーの木）で並べます。ふつうは、平らに並べて、同じ名前の系列をまとめます"><input type="checkbox" id="fTree"> 階層で表示</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
 <div id="main">
@@ -192,8 +194,14 @@ const KIND_ORDER = ["メール", "zip", "フォルダー", "PDF", "Word", "Excel
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
-  return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], date_from: $('fFrom').value, date_to: $('fTo').value,
+  return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], place: $('fPlace').value, date_from: $('fFrom').value, date_to: $('fTo').value,
            sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, fold: $('fFold').checked, thread: $('fThread').checked, order: $('fOrder').value };
+}
+async function loadPlaces() {                                // 「場所」の選択肢（フォルダー変換の文書があるときだけ出す）
+  const ps = $('fColl').value ? await api.get_places($('fColl').value) : [], p0 = $('fPlace').value;
+  $('placeBox').hidden = !ps.length;
+  $('fPlace').innerHTML = '<option value="">すべて</option>' + ps.map(p => `<option>${esc(p)}</option>`).join('');
+  $('fPlace').value = ps.includes(p0) ? p0 : '';
 }
 async function refreshState() {
   state = await api.get_state();
@@ -204,6 +212,7 @@ async function refreshState() {
   const k0 = $('fKind').value;
   $('fKind').innerHTML = '<option value="">すべて</option>' + ks.map(k => `<option>${esc(k)}</option>`).join('');
   $('fKind').value = k0;
+  loadPlaces();
   if ($('fColl').value) loadThemes();
 }
 const PAGE = 200;
@@ -229,7 +238,7 @@ function treeHtml(a, b) {                                      // フォルダ�
 function renderItems() {                                       // 一覧を、結果の順に組み立てる（フォルダーの文書の連なりは、木にする）
   const res = last.results; let html = '', i = 0;
   while (i < res.length) {
-    if (!inFolder(res[i])) { html += itemHtml(res[i], i); i++; continue; }
+    if (!$('fTree').checked || !inFolder(res[i])) { html += itemHtml(res[i], i); i++; continue; }
     let j = i; while (j < res.length && inFolder(res[j])) j++;
     html += treeHtml(i, j); i = j;
   }
@@ -258,8 +267,8 @@ function itemHtml(x, i) {
 function quotedHtml(x, i) {                                  // 「このやり取り N 通」「ほか N 通に引用」（たたんでいる）
   const box = (list, g, label, badge) => !list || !list.length ? '' :
     `<div class="m fold"><a href="#" class="foldbtn" data-i="${i}">▸ ${label.replace('N', list.length)}（クリックで開く）</a></div><div class="foldlist" hidden>` +
-    list.map((y, k) => `<div class="sub" data-i="${i}" data-g="${g}" data-k="${k}"><span class="badge">${badge}</span>${esc(y.title)}${g === 'v' ? '　<span class="muted">' + esc(y.rel) + '</span>' : ''}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}${y.quoted_in && y.quoted_in.length ? '　（ほか ' + y.quoted_in.length + ' 通に引用）' : ''}</div>`).join('') + '</div>';
-  return box(x.thread, 't', 'このやり取りの、ほかのメール N 通', 'やり取り') + box(x.quoted_in, 'q', 'ほか N 通に引用', '引用') + box(x.same_in, 'v', 'ほか N 版に同じ記述', '同じ記述');
+    list.map((y, k) => `<div class="sub" data-i="${i}" data-g="${g}" data-k="${k}"><span class="badge">${badge}</span>${esc(y.title)}${(g === 'v' || g === 's') ? '　<span class="muted">' + esc(inFolder(y) || y.rel) + '</span>' : ''}　${esc((y.date || '').slice(0, 10))} ${esc(y.from || '')}${y.quoted_in && y.quoted_in.length ? '　（ほか ' + y.quoted_in.length + ' 通に引用）' : ''}</div>`).join('') + '</div>';
+  return box(x.thread, 't', 'このやり取りの、ほかのメール N 通', 'やり取り') + box(x.series, 's', '同じ名前の系列、ほか N 件', '系列') + box(x.quoted_in, 'q', 'ほか N 通に引用', '引用') + box(x.same_in, 'v', 'ほか N 版に同じ記述', '同じ記述');
 }
 function showMore() {                                       // 一覧の終わりに、続きを出すボタンを置く
   const old = $('moreBox'); if (old) old.remove();
@@ -287,7 +296,7 @@ async function doSearch(more) {
     return;
   }
   excluded.clear(); last = r; last.regex = p.regex; last.case = p.case; words = r.words;
-  setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : '') + (r.versions ? `（版違いの同じ記述 ${r.versions} 件も、まとめています）` : ''));
+  setSummary((r.total > r.count ? `${r.total} 件のうち、${r.count} 件を表示しています` : `${r.count} 件`) + (r.threaded ? `（同じやり取りの ${r.threaded} 通は、代表のメールの下にまとめています）` : '') + (r.series ? `（同じ名前の系列 ${r.series} 件は、いちばん新しい文書の下にまとめています）` : '') + (r.folded ? `（引用の重複 ${r.folded} 件も、まとめています）` : '') + (r.versions ? `（版違いの同じ記述 ${r.versions} 件も、まとめています）` : ''));
   selIdx = -1; renderItems(); bulkCount();
   $('detail').innerHTML = '';
   if (r.results.length) select(0);
@@ -315,7 +324,7 @@ async function select(i, k, g) {
   selIdx = i; const tok = ++selTok;
   document.querySelectorAll('.item').forEach(e => { const on = +e.dataset.i === i && k == null; e.classList.toggle('sel', on); if (on) e.scrollIntoView({ block: 'nearest' }); });
   document.querySelectorAll('.sub').forEach(e => e.classList.toggle('sel', k != null && +e.dataset.i === i && +e.dataset.k === k && e.dataset.g === g));
-  cur = k != null ? last.results[i][g === 't' ? 'thread' : g === 'v' ? 'same_in' : 'quoted_in'][k] : last.results[i];
+  cur = k != null ? last.results[i][g === 't' ? 'thread' : g === 'v' ? 'same_in' : g === 's' ? 'series' : 'quoted_in'][k] : last.results[i];
   const d = await api.get_detail(cur.doc_id, cur.line, words, last.regex ? $('q').value : '', !!last.case);
   if (tok !== selTok) return;                      // キーを押し続けて先へ進んだときは、古い結果で画面を戻さない
   if (d.error) { $('detail').innerHTML = `<div class="note">${esc(d.error)}</div>`; return; }
@@ -381,7 +390,7 @@ $('btnGo').onclick = doSearch;
 $('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 $('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').checked; });
-['fColl', 'fKind', 'fOrder', 'fRe', 'fCase', 'fFold', 'fThread', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+['fColl', 'fKind', 'fPlace', 'fTree', 'fOrder', 'fRe', 'fCase', 'fFold', 'fThread', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
 async function renderColls() {
   await refreshState();
