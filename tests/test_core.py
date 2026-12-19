@@ -589,3 +589,9 @@ def test_原本へのリンクの行は_索引に入れない_パスの中の語
     assert idx.search("メール", coll="c") == []                          # パスの中の語では、当たらない
     d = idx.search("本文", coll="c")[0]
     assert d["line"] >= 1 and idx.search("請求", coll="c")                  # 本文・題は、探せる（行番号は、変わらない）
+
+
+def test_相対パスの原本リンクの行も_索引に入れない():
+    import hs_doc
+    t = "# 題\n\n原本: [請求 書.pdf](<../原本/請求 書.pdf>)\n本文\n"
+    assert "原本" not in hs_doc.strip_comments(t) and hs_doc.strip_comments(t).count("\n") == t.count("\n")

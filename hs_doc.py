@@ -45,7 +45,7 @@ def parse_notes(text):
     return notes
 
 
-_ORIG_LINK = re.compile(r"^原本: \[.*\]\(<file:///.*>\)\s*$")
+_ORIG_LINK = re.compile(r"^原本: \[.*\]\(<.*>\)\s*$")
 
 
 def strip_comments(text):
