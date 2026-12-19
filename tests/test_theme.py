@@ -278,3 +278,15 @@ def test_対象を外すと_まとめも消え_足し直しても_古い切り�
     handy_search.Api.remove_collection(api, "c")
     idx.set_collection("c", [str(tmp_path / "d")]); idx.update("c")                      # 同じ名前で、足し直す
     assert th.themes("c") == []                                                         # 古い切り取りは、戻らない
+
+
+def test_すべて消す_消して作り直す(tmp_path):
+    import types
+    import handy_search
+    idx, th = setup(tmp_path)
+    idx.set_collection("d", [str(tmp_path / "d")]); idx.update("d")
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    th.add_clip("d", "別", "", "元.md", 1)
+    api = types.SimpleNamespace(idx=idx, th=th, _upd={"running": False})
+    handy_search.Api.reset_all(api)
+    assert idx.collections() == {} and th.summary("c")["themes"] == 0 and th.summary("d")["themes"] == 0

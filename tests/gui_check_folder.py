@@ -119,7 +119,20 @@ def run():
         js("[...document.querySelectorAll('.throw')].find(e => e.textContent.includes('古い名前')).click()"); time.sleep(0.8)
         js("document.getElementById('thMissing').click()"); time.sleep(0.4)
         check('「見つからないものを選ぶ」で、見つからない切り取りだけが選ばれる', js("[...document.querySelectorAll('.cpick')].filter(c => c.checked).length === 1 && document.getElementById('thMsg').textContent.includes('1 か所')"), True)
+        # まとめを全部消す
+        api.th.add_clip('管理組合', '全部消す', '', '第1回理事会議事録.txt.md', 1, '第1回')
+        js("renderThemes()"); time.sleep(0.6)
+        js("window.confirm = () => true; document.getElementById('thWipe').click()"); time.sleep(1.0)
+        check('「まとめを全部消す」で、この対象のまとめが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
+        api.th.add_clip('管理組合', '再び', '', '第1回理事会議事録.txt.md', 1, '第1回')
+        # 消して作り直す（索引とまとめを消して、同じ場所から作り直す）
+        js("document.querySelector('#btnColl').click()"); time.sleep(0.6)
+        js("document.querySelector('[data-act=reset]').click()"); time.sleep(0.5)
+        t0 = time.time()
+        while time.time() - t0 < 30 and not (api.idx.stats('管理組合')['docs'] >= 22): time.sleep(0.5)
+        check('「消して作り直す」で、索引が作り直され、まとめは空になる', (api.idx.stats('管理組合')['docs'], api.th.summary('管理組合')['themes']), (22, 0))
         # 対象から外すとき、まとめも消すかを聞く（OK なら消える）
+        api.th.add_clip('管理組合', '外す前', '', '第1回理事会議事録.txt.md', 1, '第1回')
         before = api.th.summary('管理組合')['themes']
         js("window.confirm = () => true; document.querySelector('#btnColl').click()"); time.sleep(0.8)
         js("document.querySelector('[data-act=del]').click()"); time.sleep(1.2)

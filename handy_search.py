@@ -129,6 +129,36 @@ class Api:
         applog.log("コレクションを保存: %s %s" % (name, roots))
         return {"ok": True}
 
+    def wipe_themes(self, coll):
+        """この対象のまとめ（テーマと切り取り）を、すべて消す（索引・ファイルは、そのまま）。"""
+        self.th.drop_coll(str(coll))
+        applog.log("まとめをすべて消しました: %s" % coll)
+        return {"ok": True}
+
+    def reset_collection(self, name):
+        """この対象の索引とまとめを、すべて消して、同じ場所から、索引を作り直す（ファイルは消えない）。"""
+        name = str(name)
+        roots = self.idx.collections().get(name)
+        if roots is None:
+            return {"error": "対象がありません。"}
+        if self._upd.get("running"):
+            return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
+        self.idx.delete_collection(name)
+        self.th.drop_coll(name)
+        self.idx.set_collection(name, roots)
+        applog.log("索引とまとめを消して、作り直します: %s" % name)
+        return self.update_index(name)
+
+    def reset_all(self):
+        """このアプリのデータ（すべての対象の索引と、すべてのまとめ）を消す。ファイルは消えない。設定（ウィンドウの位置など）は、残す。"""
+        if self._upd.get("running"):
+            return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
+        for name in list(self.idx.collections()):
+            self.idx.delete_collection(name)
+            self.th.drop_coll(name)
+        applog.log("すべてのデータを消しました")
+        return {"ok": True}
+
     def collection_themes(self, name):
         """この対象の、まとめの規模（対象から外すとき、消える数を知らせるため）。"""
         return self.th.summary(str(name))
