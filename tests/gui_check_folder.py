@@ -114,6 +114,16 @@ def run():
         check('見つからない切り取りがあると、「探し直す」ボタンが出る', js("!document.getElementById('thRelink').hidden"), True)
         js("window.confirm = () => true; document.getElementById('thRelink').click()"); time.sleep(1.2)
         check('名前が同じ文書へ付け替わる（ボタンが消え、メッセージが出る）', js("document.getElementById('thRelink').hidden && document.getElementById('thMsg').textContent.includes('付け替えました: 1 件')"), True)
+        api.th.add_clip('管理組合', '古い名前', '', '存在しない文書.md', 1, 'x')
+        js("renderThemes()"); time.sleep(0.8)
+        js("[...document.querySelectorAll('.throw')].find(e => e.textContent.includes('古い名前')).click()"); time.sleep(0.8)
+        js("document.getElementById('thMissing').click()"); time.sleep(0.4)
+        check('「見つからないものを選ぶ」で、見つからない切り取りだけが選ばれる', js("[...document.querySelectorAll('.cpick')].filter(c => c.checked).length === 1 && document.getElementById('thMsg').textContent.includes('1 か所')"), True)
+        # 対象から外すとき、まとめも消すかを聞く（OK なら消える）
+        before = api.th.summary('管理組合')['themes']
+        js("window.confirm = () => true; document.querySelector('#btnColl').click()"); time.sleep(0.8)
+        js("document.querySelector('[data-act=del]').click()"); time.sleep(1.2)
+        check('対象を外し、まとめも消すと、まとめが無くなる', (before > 0, api.th.summary('管理組合')['themes']), (True, 0))
         print('RESULT', sum(results), '/', len(results), flush=True)
     except Exception:
         import traceback; traceback.print_exc()

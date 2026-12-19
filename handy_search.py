@@ -129,8 +129,16 @@ class Api:
         applog.log("コレクションを保存: %s %s" % (name, roots))
         return {"ok": True}
 
-    def remove_collection(self, name):
+    def collection_themes(self, name):
+        """この対象の、まとめの規模（対象から外すとき、まとめも消すかを聞くため）。"""
+        return self.th.summary(str(name))
+
+    def remove_collection(self, name, drop_themes=False):
+        """対象から外す（索引だけを消す）。drop_themes なら、この対象のまとめ（テーマと切り取り）も消す。ふつうは、まとめは残る。"""
         self.idx.delete_collection(str(name))
+        if drop_themes:
+            self.th.drop_coll(str(name))
+            applog.log("対象を外し、まとめも消しました: %s" % name)
         return {"ok": True}
 
     # ---- 索引の更新（別スレッド）----

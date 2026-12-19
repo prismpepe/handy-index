@@ -255,3 +255,14 @@ def test_名前が変わった文書の切り取りを_名前が同じ文書へ�
     assert got["重複.md"] is True and got["消えた.md"] is True                 # 触らない
     assert th.relink("c")["relinked"] == 0                                    # 2 回目は、何もしない
     assert hs_theme.stem_key("【話】補正 ( 2026-06-23 更新 ) - pepe’s blog.md") == hs_theme.stem_key("【話】補正.md")
+
+
+def test_まとめの規模を数え_対象のまとめだけを消せる(tmp_path):
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    th.add_clip("c", "洗浄", "", "返信.md", 1)
+    th.add_clip("c", "ほか", "", "元.md", 1)
+    assert th.summary("c") == {"themes": 2, "clips": 3}
+    th.add_clip("d", "別", "", "x.md", 1)
+    th.drop_coll("c")
+    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象のまとめは、残る

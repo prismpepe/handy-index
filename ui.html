@@ -147,7 +147,7 @@ progress { flex: 1; }
       <button id="thAll">すべて選ぶ</button><button id="thNone">選びを外す</button>
       <button id="thRm">選んだものを取り除く</button>
       <select id="thTo" title="移す先・コピー先のテーマ"></select><button id="thMove">移す</button><button id="thCopy">コピー</button>
-      <button id="thRelink" hidden title="索引に見つからない文書（名前が変わったもの）を、名前が同じ文書（更新日・サイト名を除く）が 1 つだけあれば、そちらへ付け替えます">見つからない文書を探し直す</button>
+      <button id="thMissing" hidden title="索引に見つからない文書の切り取りに、チェックを付けます（そのあと「選んだものを取り除く」で消せます）">見つからないものを選ぶ</button><button id="thRelink" hidden title="索引に見つからない文書（名前が変わったもの）を、名前が同じ文書（更新日・サイト名を除く）が 1 つだけあれば、そちらへ付け替えます">見つからない文書を探し直す</button>
       <span id="thMsg" class="roots"></span></div>
     <div id="thClips"></div>
     <div id="thPrev"></div>
@@ -424,7 +424,11 @@ $('collList').addEventListener('click', async e => {
       (r.pairs ? `<div class="row"><button class="primary" data-act="apply" data-n="${esc(b.dataset.n)}">反映する（Handy Convert で Markdown にして、索引を作り直します）</button></div>` : '');
   }
   if (b.dataset.act === 'apply') { const r = await api.apply_changes(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
-  if (b.dataset.act === 'del' && confirm('「' + b.dataset.n + '」を、検索の対象から外します（索引だけを消します。ファイルは消えません）。')) { await api.remove_collection(b.dataset.n); await renderColls(); }
+  if (b.dataset.act === 'del' && confirm('「' + b.dataset.n + '」を、検索の対象から外します（索引だけを消します。ファイルは消えません）。')) {
+    const s = await api.collection_themes(b.dataset.n);
+    const drop = s.themes > 0 && confirm(`この対象の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）も、消しますか。\n\n［OK］消す　［キャンセル］残す\n\n残すと、同じ名前で対象を足し直したときに、まとめが戻ります。ファイルを消したり、作り直したりしたときは、切り取りの行き先が無くなっているので、「消す」ほうが安全です。`);
+    await api.remove_collection(b.dataset.n, drop); await renderColls();
+  }
 });
 $('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal(); if (state.update.running) watch(); };
 $('cPick').onclick = async () => { const r = await api.pick_folder(); if (r.path) $('cRoot').value = r.path; };
@@ -485,7 +489,7 @@ function renderClips() {
   $('thClipBar').hidden = $('thOps').hidden = !t;
   clipSel = new Set();
   if (!t) { $('thTitle').textContent = 'テーマを選んでください'; $('thCnt').textContent = ''; $('thClips').innerHTML = ''; $('thPrev').innerHTML = ''; return; }
-  $('thRelink').hidden = !t.clips.some(k => k.missing);
+  $('thRelink').hidden = $('thMissing').hidden = !t.clips.some(k => k.missing);
   $('thTitle').textContent = thLabel(t); $('thCnt').textContent = `${t.clips.length} か所`;
   const f = $('thClipFilter').value.trim().toLowerCase();
   let cl = t.clips.filter(k => !f || (k.title + ' ' + k.heading + ' ' + k.snippet).toLowerCase().includes(f));
@@ -515,6 +519,7 @@ $('thClips').addEventListener('click', async e => {
   const run = async (fn, ...a) => { const r = await fn(...a); $('pvMsg').textContent = r.error || r.note || ''; };
   $('pvView').onclick = () => run(api.open_viewer, k.doc_id, k.line, ''); $('pvEdit').onclick = () => run(api.open_editor, k.doc_id, k.line, ''); $('pvOrig').onclick = () => run(api.open_original, k.doc_id);
 });
+$('thMissing').onclick = () => { clipSel.clear(); document.querySelectorAll('.clip').forEach(el => { const k = thData.themes.find(t => t.id === curTheme).clips.find(c => c.id === +el.dataset.id); const on = !!(k && k.missing); el.querySelector('.cpick').checked = on; if (on) clipSel.add(+el.dataset.id); }); $('thMsg').textContent = `見つからないもの ${clipSel.size} か所を選びました。「選んだものを取り除く」で消せます。`; };
 $('thRelink').onclick = async () => {
   if (!confirm('索引に見つからない文書の切り取りを、名前が同じ文書（かっこの中の更新日と、終わりの「 - サイト名」は無視）が 1 つだけあれば、そちらへ付け替えます。\n決められないもの（同じ名前が複数・見つからない）は、そのまま残します。よろしいですか。')) return;
   const r = await api.theme_relink($('fColl').value);

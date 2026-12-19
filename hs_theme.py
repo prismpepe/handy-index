@@ -130,6 +130,18 @@ class Themes:
                     out["relinked"] += 1
         return out
 
+    def summary(self, coll):
+        """この対象の、まとめの規模（テーマの数・切り取りの数）。"""
+        t = self.db.execute("SELECT COUNT(*) FROM themes WHERE coll=?", (coll,)).fetchone()[0]
+        c = self.db.execute("SELECT COUNT(*) FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchone()[0]
+        return {"themes": t, "clips": c}
+
+    def drop_coll(self, coll):
+        """この対象の、まとめ（テーマと切り取り）をすべて消す。"""
+        with self.db:
+            self.db.execute("DELETE FROM clips WHERE theme_id IN (SELECT id FROM themes WHERE coll=?)", (coll,))
+            self.db.execute("DELETE FROM themes WHERE coll=?", (coll,))
+
     def create_theme(self, coll, theme, category=""):
         """空のテーマを作る（あれば、その id）。"""
         theme, category = (theme or "").strip(), (category or "").strip()
