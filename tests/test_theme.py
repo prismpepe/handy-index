@@ -290,3 +290,16 @@ def test_すべて消す_消して作り直す(tmp_path):
     api = types.SimpleNamespace(idx=idx, th=th, _upd={"running": False})
     handy_search.Api.reset_all(api)
     assert idx.collections() == {} and th.summary("c")["themes"] == 0 and th.summary("d")["themes"] == 0
+
+
+def test_対象を外すと_索引_まとめ_伏せ字の設定_作り終えた印まで_残らない(tmp_path):
+    import types
+    import handy_search
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    th.set_mask("c", True, [("山田", "［氏名］")])
+    idx.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('built:c', '1')"); idx.db.commit()
+    handy_search.Api.remove_collection(types.SimpleNamespace(idx=idx, th=th), "c")
+    keys = [r[0] for r in idx.db.execute("SELECT k FROM meta")]
+    assert "built:c" not in keys and "mask:c" not in keys
+    assert idx.db.execute("SELECT COUNT(*) FROM docs WHERE coll='c'").fetchone()[0] == 0 and th.summary("c")["themes"] == 0

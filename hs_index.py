@@ -87,6 +87,7 @@ class Index:
                 self._drop_doc(i)
             self.db.execute("DELETE FROM skipped WHERE coll=?", (name,))
             self.db.execute("DELETE FROM colls WHERE name=?", (name,))
+            self.db.execute("DELETE FROM meta WHERE k=?", ("built:" + name,))                # 「索引を作り終えた」印も、消す（足し直したら、最初から）
 
     # ---- 更新 ----
     def _drop_doc(self, doc_id):

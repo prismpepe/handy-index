@@ -141,6 +141,7 @@ class Themes:
         with self.db:
             self.db.execute("DELETE FROM clips WHERE theme_id IN (SELECT id FROM themes WHERE coll=?)", (coll,))
             self.db.execute("DELETE FROM themes WHERE coll=?", (coll,))
+            self.db.execute("DELETE FROM meta WHERE k=?", ("mask:" + coll,))                 # 伏せ字の設定も、消す
 
     def create_theme(self, coll, theme, category=""):
         """空のテーマを作る（あれば、その id）。"""
