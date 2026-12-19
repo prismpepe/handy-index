@@ -1,4 +1,4 @@
-"""まとめ（テーマ・切り取り・書き出し・伏せ字）の試験。"""
+"""抜粋リスト（テーマ・抜粋・書き出し・伏せ字）の試験。"""
 import os
 import sys
 
@@ -21,7 +21,7 @@ def setup(tmp_path):
     return idx, hs_theme.Themes(idx)
 
 
-def test_テーマに切り取りを足す_同じ場所は重ならない_複数のテーマに入れられる(tmp_path):
+def test_テーマに抜粋を足す_同じ場所は重ならない_複数のテーマに入れられる(tmp_path):
     idx, th = setup(tmp_path)
     tid, added = th.add_clip("c", "洗浄", "管理", "元.md", 1, "洗浄のお知らせ")
     assert added
@@ -36,7 +36,7 @@ def test_テーマに切り取りを足す_同じ場所は重ならない_複数
     assert [t["name"] for t in th.themes("c")] == ["ほか"]
 
 
-def test_索引を作り直しても_まとめは残る_文書が消えたら_missing(tmp_path):
+def test_索引を作り直しても_抜粋リストは残る_文書が消えたら_missing(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -143,7 +143,7 @@ def test_要点は_先頭の切り捨てではなく_検索した語のある文
     assert "file:///" not in masked and "C:/Users" not in masked                          # 伏せるときは、利用者名の入るパスを出さない
 
 
-def test_空のテーマを作る_切り取りを移す_コピーする(tmp_path):
+def test_空のテーマを作る_抜粋を移す_コピーする(tmp_path):
     idx, th = setup(tmp_path)
     a = th.create_theme("c", "A", "x")
     assert th.create_theme("c", "A", "x") == a                                         # 同じものは、同じ id
@@ -235,7 +235,7 @@ def test_書き出しの並びは_日付順_文書名順_追加した順を選�
     assert hs_theme.name_key("a/第2回.md") < hs_theme.name_key("a/第10回.md") and hs_theme.name_key("Ａ１.md") == hs_theme.name_key("a1.md")
 
 
-def test_名前が変わった文書の切り取りを_名前が同じ文書へ付け替える_決められないものは触らない(tmp_path):
+def test_名前が変わった文書の抜粋を_名前が同じ文書へ付け替える_決められないものは触らない(tmp_path):
     root = str(tmp_path / "d")
     put(root, "【話】補正 ( 2026-06-23 更新 ) - blog.md", "# 補正\n\n## 手順\n\n本文です。\n")
     put(root, "【話】新しい酒 - blog.md", "# 新しい酒\n\n本文です。\n")
@@ -257,7 +257,7 @@ def test_名前が変わった文書の切り取りを_名前が同じ文書へ�
     assert hs_theme.stem_key("【話】補正 ( 2026-06-23 更新 ) - pepe’s blog.md") == hs_theme.stem_key("【話】補正.md")
 
 
-def test_まとめの規模を数え_対象のまとめだけを消せる(tmp_path):
+def test_抜粋リストの規模を数え_対象のまとめだけを消せる(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -265,10 +265,10 @@ def test_まとめの規模を数え_対象のまとめだけを消せる(tmp_pa
     assert th.summary("c") == {"themes": 2, "clips": 3}
     th.add_clip("d", "別", "", "x.md", 1)
     th.drop_coll("c")
-    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象のまとめは、残る
+    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象の抜粋リストは、残る
 
 
-def test_対象を外すと_まとめも消え_足し直しても_古い切り取りが戻らない(tmp_path):
+def test_対象を外すと_抜粋リストも消え_足し直しても_古い抜粋が戻らない(tmp_path):
     import handy_search
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
@@ -277,7 +277,7 @@ def test_対象を外すと_まとめも消え_足し直しても_古い切り�
     assert handy_search.Api.collection_themes(api, "c") == {"themes": 1, "clips": 1}
     handy_search.Api.remove_collection(api, "c")
     idx.set_collection("c", [str(tmp_path / "d")]); idx.update("c")                      # 同じ名前で、足し直す
-    assert th.themes("c") == []                                                         # 古い切り取りは、戻らない
+    assert th.themes("c") == []                                                         # 古い抜粋は、戻らない
 
 
 def test_すべて消す_消して作り直す(tmp_path):

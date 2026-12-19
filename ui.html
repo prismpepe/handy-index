@@ -107,7 +107,7 @@ progress { flex: 1; }
 <body>
 <div id="head"><h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">変換した文書・メールを、まとめて探す</span></h1>
   <button id="btnAbout">このアプリについて</button></div>
-<div id="tabs"><button class="tab on" id="tabSearch">検索</button><button class="tab" id="tabColl" title="検索する文書の置き場所（対象）を足し、索引を作る・更新する・消す">対象・索引</button><button class="tab" id="tabTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">まとめ <span id="tabCount"></span></button></div>
+<div id="tabs"><button class="tab on" id="tabSearch">検索</button><button class="tab" id="tabColl" title="検索する文書の置き場所（対象）を足し、索引を作る・更新する・消す">対象・索引</button><button class="tab" id="tabTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">抜粋リスト <span id="tabCount"></span></button></div>
 <div id="paneSearch">
 <div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
 <div id="filters">
@@ -128,7 +128,7 @@ progress { flex: 1; }
 </div>
 <div id="main">
   <div id="list"><div id="summary">　</div>
-    <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><span style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;vertical-align:top"><button class="primary" id="bkAdd" title="チェックを付けた検索結果を、「まとめ」のテーマに入れます">まとめに入れる</button><span id="bkCount" class="roots"></span></span></div>
+    <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><span style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;vertical-align:top"><button class="primary" id="bkAdd" title="チェックを付けた検索結果を、「抜粋リスト」のテーマに入れます">抜粋リストに入れる</button><span id="bkCount" class="roots"></span></span></div>
     <div id="items"></div>
     <div id="welcome"><h2>はじめに</h2>
       <ol><li>「対象・索引」タブで、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
@@ -153,7 +153,7 @@ progress { flex: 1; }
 <div id="paneTheme" hidden>
   <div id="thLeft">
     <div class="thbar"><label>用途 <select id="thCollSel"></select></label></div>
-    <div class="thbar"><input type="text" id="thFilter" placeholder="テーマを絞り込む" style="flex:1"><button id="thWipe" title="この対象のまとめ（テーマと切り取り）を、すべて消します。索引・ファイルは、そのままです">まとめを全部消す</button></div>
+    <div class="thbar"><input type="text" id="thFilter" placeholder="テーマを絞り込む" style="flex:1"><button id="thWipe" title="この対象の抜粋リスト（テーマと抜粋）を、すべて消します。索引・ファイルは、そのままです">抜粋リストを全部消す</button></div>
     <div class="thbar"><input type="text" id="thNewName" placeholder="新しいテーマ" style="flex:1;min-width:0"><input type="text" id="thNewCat" placeholder="カテゴリー" list="catList" size="9"><button id="thNew">作る</button></div>
     <div id="thTree"></div>
   </div>
@@ -166,7 +166,7 @@ progress { flex: 1; }
       <button id="thAll">すべて選ぶ</button><button id="thNone">選びを外す</button>
       <button id="thRm">選んだものを取り除く</button>
       <select id="thTo" title="移す先・コピー先のテーマ"></select><button id="thMove">移す</button><button id="thCopy">コピー</button>
-      <button id="thMissing" hidden title="索引に見つからない文書の切り取りに、チェックを付けます（そのあと「選んだものを取り除く」で消せます）">見つからないものを選ぶ</button><button id="thRelink" hidden title="索引に見つからない文書（名前が変わったもの）を、名前が同じ文書（更新日・サイト名を除く）が 1 つだけあれば、そちらへ付け替えます">見つからない文書を探し直す</button>
+      <button id="thMissing" hidden title="索引に見つからない文書の抜粋に、チェックを付けます（そのあと「選んだものを取り除く」で消せます）">見つからないものを選ぶ</button><button id="thRelink" hidden title="索引に見つからない文書（名前が変わったもの）を、名前が同じ文書（更新日・サイト名を除く）が 1 つだけあれば、そちらへ付け替えます">見つからない文書を探し直す</button>
       <span id="thMsg" class="roots"></span></div>
     <div id="thClips"></div>
     <div id="thPrev"></div>
@@ -190,13 +190,13 @@ progress { flex: 1; }
   </div>
 </div>
 
-<dialog id="dlgAdd"><h3 style="margin-top:0">まとめに入れる</h3>
+<dialog id="dlgAdd"><h3 style="margin-top:0">抜粋リストに入れる</h3>
   <div class="src" id="addWhat"></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addName" list="addList" placeholder="テーマ（入力で絞り込み。無い名前なら、新しいテーマ）" style="flex:1" autocomplete="off"><datalist id="addList"></datalist></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addCat" placeholder="カテゴリー（新しいテーマのとき。省略できます）" list="catList" style="flex:1" autocomplete="off"><datalist id="catList"></datalist></div>
   <div id="addThreadBox" hidden class="row" style="margin:8px 0"><label title="「件名でまとめる」で、代表の下にたたんだメールも、足します（引用の重複でたたんだメールは、同じ文なので、足しません）"><input type="checkbox" id="addThread" checked> やり取りの、ほかのメールも足す</label></div>
   <div id="addMsg" class="roots"></div>
-  <div style="text-align:right"><button class="primary" id="addGo">追加</button> <button id="addOpen" hidden>まとめを開く</button> <button id="addClose">閉じる</button></div></dialog>
+  <div style="text-align:right"><button class="primary" id="addGo">追加</button> <button id="addOpen" hidden>抜粋リストを開く</button> <button id="addClose">閉じる</button></div></dialog>
 <dialog id="dlgAbout"><h3 style="margin-top:0">__APP_NAME__ v__APP_VERSION__ <span style="font-weight:400;font-size:13px;color:var(--muted)">（ビルド: __BUILD_DATE__）</span></h3>
   <p>Handy Convert で Markdown にした文書・メール・添付を、まとめて全文検索します。通信はしません。</p>
   <p>画面の「元の文書を開く」は、メール・PDF・Word などの原本を、「Viewer / Editor で開く」は、該当の位置へ移って Markdown を開きます。</p>
@@ -204,7 +204,7 @@ progress { flex: 1; }
   <div class="src">自動で見つかります（このアプリと同じフォルダー、アプリごとの専用フォルダー、1 つ上のフォルダーを探します）。見つからないときは、実行ファイル（.exe）の場所を指定してください。</div>
   <div id="appList"></div>
   <h4 style="margin:14px 0 4px">データを消す</h4>
-  <div class="src">このアプリが覚えているもの（すべての対象の索引と、すべてのまとめ）を、すべて消します。ファイルは消えません。</div>
+  <div class="src">このアプリが覚えているもの（すべての対象の索引と、すべての抜粋リスト）を、すべて消します。ファイルは消えません。</div>
   <div style="margin:6px 0"><button id="aReset">すべてのデータを消す...</button> <span id="aResetMsg" class="roots"></span></div>
   <div style="text-align:right"><button id="aClose">閉じる</button></div></dialog>
 <script>
@@ -251,7 +251,7 @@ function treeHtml(a, b) {                                      // フォルダ�
   }
   const more = last.total > res.length ? '以上' : '';
   const draw = node => [...node.kids.values()].map(k =>
-    `<div class="fnode${collapsed.has(k.path) ? ' collapsed' : ''}" data-path="${esc(k.path)}"><div class="fhead"><input type="checkbox" class="fpick" title="このフォルダーの文書を、まとめに入れる検索結果に含める（外すと、含めません）"><span class="car">${collapsed.has(k.path) ? '▸' : '▾'}</span> 📁 ${esc(k.name)}<span class="muted">　${k.n} 件${more}</span></div>` +
+    `<div class="fnode${collapsed.has(k.path) ? ' collapsed' : ''}" data-path="${esc(k.path)}"><div class="fhead"><input type="checkbox" class="fpick" title="このフォルダーの文書を、抜粋リストに入れる検索結果に含める（外すと、含めません）"><span class="car">${collapsed.has(k.path) ? '▸' : '▾'}</span> 📁 ${esc(k.name)}<span class="muted">　${k.n} 件${more}</span></div>` +
     `<div class="fbody">${draw(k)}${k.docs.map(i => itemHtml(res[i], i)).join('')}</div></div>`).join('');
   return draw(root);
 }
@@ -279,7 +279,7 @@ function nextVisible(i, dir) {                                 // たたまれ�
   return i;
 }
 function itemHtml(x, i) {
-  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに入れる検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
+  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="抜粋リストに入れる検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
@@ -329,7 +329,7 @@ function snippetHtml(s) {
   return h;
 }
 let selIdx = -1, selTok = 0;
-const excluded = new Set();                              // 一括でまとめに入れるとき、外した文書
+const excluded = new Set();                              // 一括で抜粋リストに入れるとき、外した文書
 function imagesHtml(im) {
   if (!im || !im.items.length) return '';
   const part = (kind, title) => {
@@ -353,7 +353,7 @@ async function select(i, k, g) {
   $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
     ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
     ${(d.notes || []).length ? `<details class="notes"><summary>⚠ 変換の注意 ${d.notes.length} 件 ▸（クリックで開く）</summary>${d.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</details>` : ''}
-    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bTheme">まとめに入れる</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
+    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bTheme">抜粋リストに入れる</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     ${imagesHtml(d.images)}
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
@@ -425,7 +425,7 @@ async function renderColls() {
     <div class="roots">${c.roots.map(esc).join('<br>')}</div>
     <div class="row"><button data-act="upd" data-n="${esc(c.name)}" class="primary" ${u.running ? 'disabled' : ''}>${c.docs ? '索引を更新する' : '索引を作る'}</button>
     <button data-act="del" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>対象から外す</button>
-    <button data-act="reset" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''} title="この対象の索引とまとめを、すべて消して、同じ場所から、最初から作り直します（ファイルは消えません）">消して作り直す</button>
+    <button data-act="reset" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''} title="この対象の索引と抜粋リストを、すべて消して、同じ場所から、最初から作り直します（ファイルは消えません）">消して作り直す</button>
     ${u.running && u.coll === c.name ? `<progress max="${u.total || 1}" value="${u.done}"></progress><span class="roots">${u.phase ? esc(u.phase) + ' ' : ''}${u.done} / ${u.total}</span><button data-act="cancel">中止</button>` : ''}</div>
     ${u.coll === c.name && !u.running && u.stats ? `<div class="roots">結果: 追加 ${u.stats.added}・更新 ${u.stats.updated}・変わらず ${u.stats.unchanged}・削除 ${u.stats.removed}${u.stats.cancelled ? '（中止しました）' : ''}</div>` : ''}
     <div class="row"><button data-act="chk" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>差し替えを調べる</button>${u.running && u.phase ? '<span class="roots">' + esc(u.phase) + 'の途中です</span>' : ''}</div>
@@ -453,12 +453,12 @@ $('collList').addEventListener('click', async e => {
   if (b.dataset.act === 'apply') { const r = await api.apply_changes(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
   if (b.dataset.act === 'reset') {
     const s = await api.collection_themes(b.dataset.n);
-    const mt = s.themes > 0 ? `\nこの対象の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）も、消えます。` : '';
+    const mt = s.themes > 0 ? `\nこの対象の「抜粋リスト」（テーマ ${s.themes} 個・抜粋 ${s.clips} か所）も、消えます。` : '';
     if (confirm('「' + b.dataset.n + '」の索引を、すべて消して、同じ場所から、最初から作り直します。ファイルは消えません。' + mt + '\n\nよろしいですか。')) { const r = await api.reset_collection(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
   }
   if (b.dataset.act === 'del') {
     const s = await api.collection_themes(b.dataset.n);
-    const mt = s.themes > 0 ? `\nこの対象の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）も、いっしょに消えます。` : '';
+    const mt = s.themes > 0 ? `\nこの対象の「抜粋リスト」（テーマ ${s.themes} 個・抜粋 ${s.clips} か所）も、いっしょに消えます。` : '';
     if (confirm('「' + b.dataset.n + '」を、検索の対象から外します。索引を消します。ファイルは消えません。' + mt + '\n\nよろしいですか。')) { await api.remove_collection(b.dataset.n, true); await renderColls(); }
   }
 });
@@ -479,7 +479,7 @@ $('appList').addEventListener('click', async e => {
   if (r.error) { alert(r.error); return; }
   renderApps();
 });
-// ---- まとめ（タブ） ----
+// ---- 抜粋リスト（タブ） ----
 let thData = null, exParts = [], curTheme = 0, clipSel = new Set();
 const thLabel = t => (t.category ? t.category + ' › ' : '') + t.name;
 async function loadThemes() { const c = $('fColl').value; thData = await api.theme_list(c); $('tabCount').textContent = thData.themes.length ? '（' + thData.themes.length + '）' : ''; return thData; }
@@ -505,7 +505,7 @@ async function renderThemes(selId) {
   const f = $('thFilter').value.trim().toLowerCase();
   const byCat = {}; thData.themes.filter(t => !f || thLabel(t).toLowerCase().includes(f)).forEach(t => (byCat[t.category] = byCat[t.category] || []).push(t));
   const cats = Object.keys(byCat).sort();
-  $('thTree').innerHTML = !thData.themes.length ? '<div class="src" style="padding:10px">まだ、テーマがありません。上の欄で作るか、「検索」の結果から「まとめに入れる」で作れます。</div>' :
+  $('thTree').innerHTML = !thData.themes.length ? '<div class="src" style="padding:10px">まだ、テーマがありません。上の欄で作るか、「検索」の結果から「抜粋リストに入れる」で作れます。</div>' :
     cats.map(cat => `<details class="cat" open><summary>${cat ? esc(cat) : '（カテゴリーなし）'} <span class="src">${byCat[cat].length}</span></summary>` +
       byCat[cat].map(t => `<div class="throw${t.id === curTheme ? ' sel' : ''}" data-id="${t.id}">${esc(t.name)} <span class="src">${t.clips.length}</span></div>`).join('') + '</details>').join('');
   $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
@@ -554,12 +554,12 @@ $('thClips').addEventListener('click', async e => {
 $('thMissing').onclick = () => { clipSel.clear(); document.querySelectorAll('.clip').forEach(el => { const k = thData.themes.find(t => t.id === curTheme).clips.find(c => c.id === +el.dataset.id); const on = !!(k && k.missing); el.querySelector('.cpick').checked = on; if (on) clipSel.add(+el.dataset.id); }); $('thMsg').textContent = `見つからないもの ${clipSel.size} か所を選びました。「選んだものを取り除く」で消せます。`; };
 $('thWipe').onclick = async () => {
   const coll = $('fColl').value, s = await api.collection_themes(coll);
-  if (!s.themes) { $('thMsg').textContent = 'この対象に、まとめはありません。'; return; }
-  if (!confirm(`「${coll}」の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）を、すべて消します。索引・ファイルは、そのままです。\n\nよろしいですか。`)) return;
-  await api.wipe_themes(coll); curTheme = null; await renderThemes(); $('thMsg').textContent = 'まとめを、すべて消しました。';
+  if (!s.themes) { $('thMsg').textContent = 'この対象に、抜粋リストはありません。'; return; }
+  if (!confirm(`「${coll}」の「抜粋リスト」（テーマ ${s.themes} 個・抜粋 ${s.clips} か所）を、すべて消します。索引・ファイルは、そのままです。\n\nよろしいですか。`)) return;
+  await api.wipe_themes(coll); curTheme = null; await renderThemes(); $('thMsg').textContent = '抜粋リストを、すべて消しました。';
 };
 $('thRelink').onclick = async () => {
-  if (!confirm('索引に見つからない文書の切り取りを、名前が同じ文書（かっこの中の更新日と、終わりの「 - サイト名」は無視）が 1 つだけあれば、そちらへ付け替えます。\n決められないもの（同じ名前が複数・見つからない）は、そのまま残します。よろしいですか。')) return;
+  if (!confirm('索引に見つからない文書の抜粋を、名前が同じ文書（かっこの中の更新日と、終わりの「 - サイト名」は無視）が 1 つだけあれば、そちらへ付け替えます。\n決められないもの（同じ名前が複数・見つからない）は、そのまま残します。よろしいですか。')) return;
   const r = await api.theme_relink($('fColl').value);
   await renderThemes(curTheme);
   $('thMsg').textContent = `付け替えました: ${r.relinked} 件` + (r.merged ? `（すでにあったので重ねなかったもの ${r.merged} 件）` : '') + `。決められなかったもの: 同じ名前が複数 ${r.ambiguous} 件、見つからない ${r.notfound} 件。`;
@@ -607,7 +607,7 @@ $('exGo').onclick = async () => {
 };
 $('exPartSel').onchange = () => { $('exText').value = exParts[+$('exPartSel').value]; };
 $('exCopy').onclick = () => { api.copy_text($('exText').value); $('exMsg').textContent = 'コピーしました。'; };
-$('exSave').onclick = async () => { const r = await api.save_text($('exText').value, $('exFmt').value === 'ai' ? (exParts.length > 1 ? 'まとめ（AI用・パート' + (+$('exPartSel').value + 1) + '）.md' : 'まとめ（AI用）.md') : 'まとめ（原稿用）.md'); if (!r.cancel) $('exMsg').textContent = r.error || r.note; };
+$('exSave').onclick = async () => { const r = await api.save_text($('exText').value, $('exFmt').value === 'ai' ? (exParts.length > 1 ? '抜粋リスト（AI用・パート' + (+$('exPartSel').value + 1) + '）.md' : '抜粋リスト（AI用）.md') : '抜粋リスト（原稿用）.md'); if (!r.cancel) $('exMsg').textContent = r.error || r.note; };
 $('btnAbout').onclick = async () => { await renderApps(); $('dlgAbout').showModal(); };
 $('aClose').onclick = () => $('dlgAbout').close();
 $('aReset').onclick = async () => {
@@ -615,7 +615,7 @@ $('aReset').onclick = async () => {
   let th = 0, cl = 0, docs = 0;
   for (const c of state.collections) { const s = await api.collection_themes(c.name); th += s.themes; cl += s.clips; docs += c.docs; }
   if (!state.collections.length) { $('aResetMsg').textContent = '消すデータは、ありません。'; return; }
-  if (!confirm(`このアプリが覚えているデータを、すべて消します。\n\n・対象 ${state.collections.length} 個（索引 ${docs} 件）\n・まとめ: テーマ ${th} 個・切り取り ${cl} か所\n\nファイルは消えません。対象は、また、足し直せます。\n\nよろしいですか。`)) return;
+  if (!confirm(`このアプリが覚えているデータを、すべて消します。\n\n・対象 ${state.collections.length} 個（索引 ${docs} 件）\n・抜粋リスト: テーマ ${th} 個・抜粋 ${cl} か所\n\nファイルは消えません。対象は、また、足し直せます。\n\nよろしいですか。`)) return;
   const r = await api.reset_all();
   if (r.error) { $('aResetMsg').textContent = r.error; return; }
   await refreshState(); await renderColls(); await renderThemes(); $('aResetMsg').textContent = 'すべて消しました。';

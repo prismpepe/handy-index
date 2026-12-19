@@ -1,6 +1,6 @@
-"""「まとめ」: 用途（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
+"""「抜粋リスト」: 用途（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
 
-- 切り取りは、文書の場所（相対パス・行・見出し）への参照で持つ。本文は写さない（書き出すときに、索引から読む）。
+- 抜粋は、文書の場所（相対パス・行・見出し）への参照で持つ。本文は写さない（書き出すときに、索引から読む）。
   索引を作り直しても残る（文書の表とは別の表）。同じ場所を、複数のテーマに入れてよい。
 - 書き出しは、読むだけ。文書は、書き換えない。
 """
@@ -62,9 +62,9 @@ class Themes:
         if "words" not in [r[1] for r in self.db.execute("PRAGMA table_info(clips)")]:
             self.db.execute("ALTER TABLE clips ADD COLUMN words TEXT")
 
-    # ---- テーマ・切り取り ----
+    # ---- テーマ・抜粋 ----
     def themes(self, coll):
-        """用途の、全テーマと切り取り。[{id, category, name, clips: [{id, rel, heading, line, title, date, kind, snippet, missing}]}]"""
+        """用途の、全テーマと抜粋。[{id, category, name, clips: [{id, rel, heading, line, title, date, kind, snippet, missing}]}]"""
         out = []
         for t in self.db.execute("SELECT * FROM themes WHERE coll=? ORDER BY category, name", (coll,)).fetchall():
             clips = []
@@ -100,7 +100,7 @@ class Themes:
         return added, dup
 
     def relink(self, coll):
-        """索引に見つからない文書の切り取りを、名前が（かっこの中・「 - サイト名」を除いて）同じ文書が 1 つだけあれば、そちらへ付け替える。
+        """索引に見つからない文書の抜粋を、名前が（かっこの中・「 - サイト名」を除いて）同じ文書が 1 つだけあれば、そちらへ付け替える。
         文書を作り直して、名前が変わったとき（コピペから MHTML に変えたなど）に使う。決められないもの（同じ名前が複数・見つからない）は、触らない。
         行は、同じ見出しの区画があればそこ、無ければ先頭。{relinked, merged（すでに同じ場所があったので、重ねなかった）, ambiguous, notfound}。"""
         docs = {}
@@ -131,13 +131,13 @@ class Themes:
         return out
 
     def summary(self, coll):
-        """この対象の、まとめの規模（テーマの数・切り取りの数）。"""
+        """この対象の、抜粋リストの規模（テーマの数・抜粋の数）。"""
         t = self.db.execute("SELECT COUNT(*) FROM themes WHERE coll=?", (coll,)).fetchone()[0]
         c = self.db.execute("SELECT COUNT(*) FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchone()[0]
         return {"themes": t, "clips": c}
 
     def drop_coll(self, coll):
-        """この対象の、まとめ（テーマと切り取り）をすべて消す。"""
+        """この対象の、抜粋リスト（テーマと抜粋）をすべて消す。"""
         with self.db:
             self.db.execute("DELETE FROM clips WHERE theme_id IN (SELECT id FROM themes WHERE coll=?)", (coll,))
             self.db.execute("DELETE FROM themes WHERE coll=?", (coll,))
@@ -153,7 +153,7 @@ class Themes:
         return self.db.execute("SELECT id FROM themes WHERE coll=? AND category=? AND name=?", (coll, category, theme)).fetchone()[0]
 
     def move_clips(self, clip_ids, to_theme_id, copy=False):
-        """切り取りを、別のテーマへ移す（copy なら、コピー）。行き先に、同じ場所が、もうあれば、重ねない。(移した・コピーした数) を返す。"""
+        """抜粋を、別のテーマへ移す（copy なら、コピー）。行き先に、同じ場所が、もうあれば、重ねない。(移した・コピーした数) を返す。"""
         n = 0
         with self.db:
             for cid in clip_ids:

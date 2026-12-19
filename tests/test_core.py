@@ -483,7 +483,7 @@ def test_版違いの同じ記述は_最新の版の下にまとまり_違う記
     assert len(idx.search("ダークモード", coll="c", fold=False)) == 4                  # チェックを外せば、そのまま
 
 
-def test_版違いのまとめは_メールと添付と短い鍵には働かない(tmp_path):
+def test_版違いの抜粋リストは_メールと添付と短い鍵には働かない(tmp_path):
     mail = "# 件名\n\n- **差出人**: A\n- **日時**: 2026-01-01 10:00:00+09:00\n\n%s\n"
     idx, _ = _版(tmp_path, {"a.md": mail % SAME, "b.md": mail % SAME.replace("ダーク", "ダーク"), "短1.md": "# 短\n\nダーク\n", "短2.md": "# 短\n\nダーク\n"})
     assert len(idx.search("ダークモード", coll="c", fold=True)) == 2                    # メールは、そのまま（引用でない同文も、まとめない）
