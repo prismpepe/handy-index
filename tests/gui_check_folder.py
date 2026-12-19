@@ -93,7 +93,7 @@ def run():
         js("document.querySelector('.fnode[data-path=\"管理組合 › 通知\"] > .fhead .fpick').click()"); time.sleep(.3)
         js("document.querySelector('.item').click()"); time.sleep(0.8)
         check('「元の文書を開く」が使える（原本が、元の場所にある）', js("!document.getElementById('bOrig').disabled"), True)
-        # まとめに追加 → 書き出し
+        # まとめに入れる → 書き出し
         r = api.theme_add_search('管理組合', '議事録', '管理', {'q': '議事録', 'main': True, 'attach': True, 'fold': True})
         check('まとめに、文書 4 件が入る（目次は入らない）', r.get('added'), 4)
         ex = api.theme_export('管理組合', {'coll': True}, 'ai', '16000', {'on': False, 'words': []}, '300', True)

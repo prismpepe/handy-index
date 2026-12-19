@@ -128,7 +128,7 @@ progress { flex: 1; }
 </div>
 <div id="main">
   <div id="list"><div id="summary">　</div>
-    <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><button class="primary" id="bkAdd">選んだ検索結果を、まとめに追加...</button><span id="bkCount" class="roots"></span></div>
+    <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><span style="display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;vertical-align:top"><button class="primary" id="bkAdd" title="チェックを付けた検索結果を、「まとめ」のテーマに入れます">まとめに入れる</button><span id="bkCount" class="roots"></span></span></div>
     <div id="items"></div>
     <div id="welcome"><h2>はじめに</h2>
       <ol><li>「対象・索引」タブで、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
@@ -190,7 +190,7 @@ progress { flex: 1; }
   </div>
 </div>
 
-<dialog id="dlgAdd"><h3 style="margin-top:0">まとめに追加</h3>
+<dialog id="dlgAdd"><h3 style="margin-top:0">まとめに入れる</h3>
   <div class="src" id="addWhat"></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addName" list="addList" placeholder="テーマ（入力で絞り込み。無い名前なら、新しいテーマ）" style="flex:1" autocomplete="off"><datalist id="addList"></datalist></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addCat" placeholder="カテゴリー（新しいテーマのとき。省略できます）" list="catList" style="flex:1" autocomplete="off"><datalist id="catList"></datalist></div>
@@ -251,7 +251,7 @@ function treeHtml(a, b) {                                      // フォルダ�
   }
   const more = last.total > res.length ? '以上' : '';
   const draw = node => [...node.kids.values()].map(k =>
-    `<div class="fnode${collapsed.has(k.path) ? ' collapsed' : ''}" data-path="${esc(k.path)}"><div class="fhead"><input type="checkbox" class="fpick" title="このフォルダーの文書を、まとめに追加する検索結果に含める（外すと、含めません）"><span class="car">${collapsed.has(k.path) ? '▸' : '▾'}</span> 📁 ${esc(k.name)}<span class="muted">　${k.n} 件${more}</span></div>` +
+    `<div class="fnode${collapsed.has(k.path) ? ' collapsed' : ''}" data-path="${esc(k.path)}"><div class="fhead"><input type="checkbox" class="fpick" title="このフォルダーの文書を、まとめに入れる検索結果に含める（外すと、含めません）"><span class="car">${collapsed.has(k.path) ? '▸' : '▾'}</span> 📁 ${esc(k.name)}<span class="muted">　${k.n} 件${more}</span></div>` +
     `<div class="fbody">${draw(k)}${k.docs.map(i => itemHtml(res[i], i)).join('')}</div></div>`).join('');
   return draw(root);
 }
@@ -279,7 +279,7 @@ function nextVisible(i, dir) {                                 // たたまれ�
   return i;
 }
 function itemHtml(x, i) {
-  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに追加する検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
+  return `<div class="item${x.is_att ? ' att' : ''}" data-i="${i}"><div class="t"><input type="checkbox" class="pick" data-doc="${x.doc_id}"${excluded.has(x.doc_id) ? '' : ' checked'} title="まとめに入れる検索結果に含める（外すと、含めません）"> ${esc(x.title)}</div>
     <div class="m"><span class="badge">${esc(x.kind)}</span>${x.quoted ? '<span class="badge warn" title="一致した文が、引用（&gt;）の中にあります">引用の中で一致</span>' : ''}${x.unsearchable ? '<span class="badge warn">一部の文字が取れていません</span>' : ''}${x.has_attach ? '<span class="badge">添付 ' + x.att_total + '</span>' : ''}${x.att_no_md ? '<span class="badge warn">添付 ' + x.att_no_md + ' 件は検索の対象外</span>' : ''}${esc((x.date || '').slice(0, 10))} ${esc(x.from || '')}</div>
     <div class="m">${esc(x.rel)}${x.heading && x.heading !== x.title ? '　› ' + esc(x.heading) : ''}${x.more ? '（ほか ' + x.more + ' か所）' : ''}</div>
     <div class="s">${snippetHtml(x.snippet)}</div>${quotedHtml(x, i)}</div>`;
@@ -329,7 +329,7 @@ function snippetHtml(s) {
   return h;
 }
 let selIdx = -1, selTok = 0;
-const excluded = new Set();                              // 一括でまとめに追加するとき、外した文書
+const excluded = new Set();                              // 一括でまとめに入れるとき、外した文書
 function imagesHtml(im) {
   if (!im || !im.items.length) return '';
   const part = (kind, title) => {
@@ -353,7 +353,7 @@ async function select(i, k, g) {
   $('detail').innerHTML = `<h2>${esc(d.title)}</h2><div class="src">${esc(d.kind)}　${esc((d.date || '').slice(0, 10))}　${esc(d.from)}<br>${esc(d.path)}<br>${esc(srcLine)}</div>
     ${d.unsearchable ? '<div class="note">この書類は、一部の文字を取れていません（画像だけのページなど）。検索に出ない内容があります。</div>' : ''}
     ${(d.notes || []).length ? `<details class="notes"><summary>⚠ 変換の注意 ${d.notes.length} 件 ▸（クリックで開く）</summary>${d.notes.map(n => `<div class="note">${esc(n)}</div>`).join('')}</details>` : ''}
-    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bTheme">まとめに追加...</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
+    <div class="btns"><button class="primary" id="bOrig">元の文書を開く</button><button id="bTheme">まとめに入れる</button><button id="bView">Viewer で開く</button><button id="bEdit">Editor で開く</button><button id="bShow">場所を開く</button><button id="bCopy">パスをコピー</button></div>
     <div id="msg" class="src"></div>
     ${imagesHtml(d.images)}
     <div class="src">${esc(d.heading || '（先頭）')}　（${d.line} 行目から）</div><div id="excerpt">${d.html}</div>`;
@@ -376,7 +376,7 @@ $('items').addEventListener('click', e => {
   if (fh) { const n = fh.parentElement, p = n.dataset.path; n.classList.toggle('collapsed'); n.classList.contains('collapsed') ? collapsed.add(p) : collapsed.delete(p); fh.querySelector('.car').textContent = n.classList.contains('collapsed') ? '▸' : '▾'; return; }
   const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
 });
-function bulkCount() { if (!last) return 0; const n = last.total - excluded.size; $('bkCount').textContent = `${n} 件（検索結果のうち、外した ${excluded.size} 件を除く）`; $('bulk').hidden = !last.total; return n; }
+function bulkCount() { if (!last) return 0; const n = last.total - excluded.size; $('bkCount').textContent = `${n} 件を入れる（外した ${excluded.size} 件を除く）`; $('bulk').hidden = !last.total; return n; }
 $('items').addEventListener('change', e => {
   if (e.target.classList.contains('fpick')) {                  // フォルダーのチェック: 中の文書を、まとめて、含める・外す
     const on = e.target.checked;
@@ -505,7 +505,7 @@ async function renderThemes(selId) {
   const f = $('thFilter').value.trim().toLowerCase();
   const byCat = {}; thData.themes.filter(t => !f || thLabel(t).toLowerCase().includes(f)).forEach(t => (byCat[t.category] = byCat[t.category] || []).push(t));
   const cats = Object.keys(byCat).sort();
-  $('thTree').innerHTML = !thData.themes.length ? '<div class="src" style="padding:10px">まだ、テーマがありません。上の欄で作るか、「検索」の結果から「まとめに追加」で作れます。</div>' :
+  $('thTree').innerHTML = !thData.themes.length ? '<div class="src" style="padding:10px">まだ、テーマがありません。上の欄で作るか、「検索」の結果から「まとめに入れる」で作れます。</div>' :
     cats.map(cat => `<details class="cat" open><summary>${cat ? esc(cat) : '（カテゴリーなし）'} <span class="src">${byCat[cat].length}</span></summary>` +
       byCat[cat].map(t => `<div class="throw${t.id === curTheme ? ' sel' : ''}" data-id="${t.id}">${esc(t.name)} <span class="src">${t.clips.length}</span></div>`).join('') + '</details>').join('');
   $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');

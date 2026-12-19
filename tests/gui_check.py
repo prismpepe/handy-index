@@ -113,7 +113,7 @@ def run():
     js("document.getElementById('fUns').checked=false; document.getElementById('q').value='理事会'; document.getElementById('btnGo').click()"); time.sleep(0.8)
     js("[...document.querySelectorAll('.item')].find(e => e.textContent.includes('メール')).click()"); time.sleep(0.8)
     js("document.getElementById('bTheme').click()"); time.sleep(0.6)
-    check('「まとめに追加」の画面が開く', js("document.getElementById('dlgAdd').open"), True)
+    check('「まとめに入れる」の画面が開く', js("document.getElementById('dlgAdd').open"), True)
     js("document.getElementById('addName').value='理事会の案内'; document.getElementById('addCat').value='管理'; document.getElementById('addGo').click()"); time.sleep(0.6)
     check('追加できる', js("document.getElementById('addMsg').textContent.includes('に足しました')"), True)
     js("document.getElementById('addGo').click()"); time.sleep(0.5)
@@ -139,7 +139,7 @@ def run():
     js("document.getElementById('exMask').checked=false; document.getElementById('exMask').dispatchEvent(new Event('change')); document.getElementById('exFmt').value='draft'; document.getElementById('exGo').click()"); time.sleep(1.0)
     check('原稿用は、引用と出典になる', js("document.getElementById('exText').value.includes('> ') && document.getElementById('exText').value.includes('出典:')"), True)
     js("document.getElementById('tabSearch').click()"); time.sleep(0.3)
-    # 一括でまとめに追加（すべて表示 → 1 件外す → 追加）
+    # 一括でまとめに入れる（すべて表示 → 1 件外す → 追加）
     js("document.getElementById('btnAll').click()"); time.sleep(1.0)
     n_all = js("document.querySelectorAll('.pick').length")
     check('検索結果に、まとめる選びの欄が出る（初めは、全部が入っている）', js("!document.getElementById('bulk').hidden && [...document.querySelectorAll('.pick')].every(c => c.checked)"), True)
