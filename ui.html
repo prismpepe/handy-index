@@ -41,6 +41,13 @@ button.tab { border-radius: 6px 6px 0 0; border-bottom: none; padding: 6px 22px;
 button.tab.on { background: var(--bg); font-weight: 600; border-color: var(--border); margin-bottom: -1px; border-bottom: 1px solid var(--bg); }
 #paneSearch { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #paneTheme { flex: 1; min-height: 0; display: flex; }
+#paneColl { flex: 1; min-height: 0; display: flex; }
+#cSide { width: 320px; flex: none; border-right: 1px solid var(--border); overflow-y: auto; }
+#cMain { flex: 1; min-width: 0; overflow-y: auto; padding: 10px 16px; }
+#cList .crow { padding: 7px 12px; border-bottom: 1px solid color-mix(in srgb, var(--border) 50%, transparent); cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+#cList .crow:hover { background: var(--panel); }
+#cList .crow.sel { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }
+#cList .crow b { flex: 1; min-width: 0; word-break: break-all; }
 .thbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 6px 10px; }
 #thLeft { flex: none; width: 290px; overflow: auto; border-right: 1px solid var(--border); background: var(--panel); }
 #thMid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -99,8 +106,8 @@ progress { flex: 1; }
 </head>
 <body>
 <div id="head"><h1>__APP_NAME__　<span style="font-weight:400;color:var(--muted);font-size:13px">変換した文書・メールを、まとめて探す</span></h1>
-  <button id="btnColl">検索の対象・索引...</button><button id="btnAbout">このアプリについて</button></div>
-<div id="tabs"><button class="tab on" id="tabSearch">検索</button><button class="tab" id="tabTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">まとめ <span id="tabCount"></span></button></div>
+  <button id="btnAbout">このアプリについて</button></div>
+<div id="tabs"><button class="tab on" id="tabSearch">検索</button><button class="tab" id="tabColl" title="検索する文書の置き場所（対象）を足し、索引を作る・更新する・消す">対象・索引</button><button class="tab" id="tabTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">まとめ <span id="tabCount"></span></button></div>
 <div id="paneSearch">
 <div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
 <div id="filters">
@@ -124,12 +131,24 @@ progress { flex: 1; }
     <div id="bulk" hidden><button id="bkFold" hidden title="フォルダーの階層を、すべてたたみます">階層をたたむ</button><button id="bkUnfold" hidden title="フォルダーの階層を、すべて開きます">階層を開く</button><button id="bkAll">すべて選ぶ</button><button id="bkNone">すべて外す</button><button class="primary" id="bkAdd">選んだ検索結果を、まとめに追加...</button><span id="bkCount" class="roots"></span></div>
     <div id="items"></div>
     <div id="welcome"><h2>はじめに</h2>
-      <ol><li>右上の「検索の対象・索引...」で、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
+      <ol><li>「対象・索引」タブで、Handy Convert で変換した Markdown が入っているフォルダーを選び、名前を付けます。</li>
       <li>「索引を作る」を押します（数十秒。次からは、変わったものだけを読み直します）。</li>
       <li>上の欄に語を入れて、「探す」を押します。</li></ol>
       通信はしません。索引は、このパソコンの中（設定のフォルダー）だけに置きます。対象のフォルダーには、何も書きません。</div></div>
   <div id="detail"></div>
 </div>
+</div>
+<div id="paneColl" hidden>
+  <div id="cSide">
+    <div class="thbar"><input type="text" id="cFilter" placeholder="対象を絞り込む" style="flex:1"></div>
+    <div id="cList"></div>
+    <div class="coll"><b>対象を足す</b>
+      <div class="row"><input type="text" id="cName" placeholder="名前（例: 管理組合）" size="16" style="flex:1;min-width:0"></div>
+      <div class="row"><input type="text" id="cRoot" placeholder="フォルダー" readonly style="flex:1;min-width:0"><button id="cPick">選ぶ...</button></div>
+      <div class="row"><button id="cAdd" class="primary">足す</button></div>
+      <div id="cMsg" class="roots"></div></div>
+  </div>
+  <div id="cMain"><div id="collList"></div></div>
 </div>
 <div id="paneTheme" hidden>
   <div id="thLeft">
@@ -170,11 +189,7 @@ progress { flex: 1; }
     <textarea id="exText" rows="16" style="width:100%" hidden readonly></textarea>
   </div>
 </div>
-<dialog id="dlgColl"><h3 style="margin-top:0">検索の対象・索引</h3><div id="collList"></div>
-  <div class="coll"><b>対象を足す</b>
-    <div class="row"><input type="text" id="cName" placeholder="名前（例: 管理組合）" size="16"><input type="text" id="cRoot" placeholder="フォルダー" readonly style="flex:1"><button id="cPick">選ぶ...</button><button id="cAdd" class="primary">足す</button></div>
-    <div id="cMsg" class="roots"></div></div>
-  <div style="text-align:right"><button id="cClose">閉じる</button></div></dialog>
+
 <dialog id="dlgAdd"><h3 style="margin-top:0">まとめに追加</h3>
   <div class="src" id="addWhat"></div>
   <div class="row" style="margin:8px 0"><input type="text" id="addName" list="addList" placeholder="テーマ（入力で絞り込み。無い名前なら、新しいテーマ）" style="flex:1" autocomplete="off"><datalist id="addList"></datalist></div>
@@ -286,7 +301,7 @@ function showMore() {                                       // 一覧の終わ�
 }
 async function doSearch(more) {
   const p = params();
-  if (!p.coll) { setSummary('先に、右上の「検索の対象・索引...」で、検索の対象を作ってください。', true); return; }
+  if (!p.coll) { setSummary('先に、「対象・索引」タブで、検索の対象を作ってください。', true); return; }
   if (more === true && last && last.results) p.offset = last.results.length;
   const r = await api.search(p);
   $('welcome').hidden = true;
@@ -397,10 +412,16 @@ $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 $('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').checked; });
 ['fColl', 'fKind', 'fPlace', 'fTree', 'fOrder', 'fRe', 'fCase', 'fFold', 'fThread', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
+let curColl = '';
 async function renderColls() {
   await refreshState();
-  const u = state.update;
-  $('collList').innerHTML = state.collections.map((c, i) => `<div class="coll"><b>${esc(c.name)}</b>　<span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}${c.att_no_md ? '・添付が Markdown になっていないメール ' + c.att_no_md + ' 件（Convert の「メールの添付ファイルも Markdown にする」を入れて変換し直すと、添付の中身も検索できます）' : ''}</span>
+  const u = state.update, f = $('cFilter').value.trim().toLowerCase();
+  if (!state.collections.some(c => c.name === curColl)) curColl = state.collections.length ? ($('fColl').value && state.collections.some(c => c.name === $('fColl').value) ? $('fColl').value : state.collections[0].name) : '';
+  $('cList').innerHTML = state.collections.filter(c => !f || c.name.toLowerCase().includes(f)).map(c =>
+    `<div class="crow${c.name === curColl ? ' sel' : ''}" data-n="${esc(c.name)}"><b>${esc(c.name)}</b><span class="roots">${u.running && u.coll === c.name ? '更新中 ' + u.done + ' / ' + u.total : c.docs + ' 件'}</span></div>`).join('')
+    || `<div class="roots" style="padding:10px">${state.collections.length ? '該当する対象がありません。' : 'まだ対象がありません。下で足してください。'}</div>`;
+  const c = state.collections.find(c => c.name === curColl);
+  $('collList').innerHTML = c ? `<div class="coll"><h3 style="margin:0 0 4px">${esc(c.name)}</h3><span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}${c.att_no_md ? '・添付が Markdown になっていないメール ' + c.att_no_md + ' 件（Convert の「メールの添付ファイルも Markdown にする」を入れて変換し直すと、添付の中身も検索できます）' : ''}</span>
     <div class="roots">${c.roots.map(esc).join('<br>')}</div>
     <div class="row"><button data-act="upd" data-n="${esc(c.name)}" class="primary" ${u.running ? 'disabled' : ''}>${c.docs ? '索引を更新する' : '索引を作る'}</button>
     <button data-act="del" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>対象から外す</button>
@@ -408,10 +429,12 @@ async function renderColls() {
     ${u.running && u.coll === c.name ? `<progress max="${u.total || 1}" value="${u.done}"></progress><span class="roots">${u.phase ? esc(u.phase) + ' ' : ''}${u.done} / ${u.total}</span><button data-act="cancel">中止</button>` : ''}</div>
     ${u.coll === c.name && !u.running && u.stats ? `<div class="roots">結果: 追加 ${u.stats.added}・更新 ${u.stats.updated}・変わらず ${u.stats.unchanged}・削除 ${u.stats.removed}${u.stats.cancelled ? '（中止しました）' : ''}</div>` : ''}
     <div class="row"><button data-act="chk" data-n="${esc(c.name)}" ${u.running ? 'disabled' : ''}>差し替えを調べる</button>${u.running && u.phase ? '<span class="roots">' + esc(u.phase) + 'の途中です</span>' : ''}</div>
-    <div class="roots" id="chg_${i}"></div>
+    <div class="roots" id="chg_0"></div>
     ${u.coll === c.name && !u.running && u.stats && u.stats.refreshed !== undefined ? `<div class="roots">差し替えの反映: ${u.stats.refreshed} 件${u.stats.refresh_undecided ? '・決められないもの ' + u.stats.refresh_undecided + ' 件' : ''}${u.stats.refresh_failed ? '・失敗 ' + u.stats.refresh_failed + ' 件' : ''}</div>` : ''}
-    ${u.coll === c.name && u.error ? `<div class="note">${esc(u.error)}</div>` : ''}</div>`).join('') || '<div class="roots">まだ対象がありません。</div>';
+    ${u.coll === c.name && u.error ? `<div class="note">${esc(u.error)}</div>` : ''}</div>` : '<div class="roots">左の一覧から、対象を選んでください。対象が無いときは、左の下の「対象を足す」で、Handy Convert で変換した Markdown のフォルダーを足します。</div>';
 }
+$('cList').addEventListener('click', e => { const r = e.target.closest('.crow'); if (!r) return; curColl = r.dataset.n; renderColls(); });
+$('cFilter').oninput = renderColls;
 let poll = null;
 function watch() { clearInterval(poll); poll = setInterval(async () => { await renderColls(); if (!state.update.running) { clearInterval(poll); poll = null; } }, 500); }
 $('collList').addEventListener('click', async e => {
@@ -439,10 +462,8 @@ $('collList').addEventListener('click', async e => {
     if (confirm('「' + b.dataset.n + '」を、検索の対象から外します。索引を消します。ファイルは消えません。' + mt + '\n\nよろしいですか。')) { await api.remove_collection(b.dataset.n, true); await renderColls(); }
   }
 });
-$('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal(); if (state.update.running) watch(); };
 $('cPick').onclick = async () => { const r = await api.pick_folder(); if (r.path) $('cRoot').value = r.path; };
-$('cAdd').onclick = async () => { const r = await api.add_collection($('cName').value, [$('cRoot').value]); $('cMsg').textContent = r.error || ''; if (r.ok) { $('cName').value = ''; $('cRoot').value = ''; await renderColls(); } };
-$('cClose').onclick = async () => { $('dlgColl').close(); await refreshState(); };
+$('cAdd').onclick = async () => { const nm = $('cName').value.trim(), r = await api.add_collection($('cName').value, [$('cRoot').value]); $('cMsg').textContent = r.error || ''; if (r.ok) { curColl = r.name || nm; $('cName').value = ''; $('cRoot').value = ''; await renderColls(); } };
 async function renderApps() {
   const apps = await api.get_apps();
   $('appList').innerHTML = apps.map(a => `<div class="row" style="display:flex;gap:6px;margin-top:6px;align-items:center" data-key="${a.key}">
@@ -463,11 +484,13 @@ let thData = null, exParts = [], curTheme = 0, clipSel = new Set();
 const thLabel = t => (t.category ? t.category + ' › ' : '') + t.name;
 async function loadThemes() { const c = $('fColl').value; thData = await api.theme_list(c); $('tabCount').textContent = thData.themes.length ? '（' + thData.themes.length + '）' : ''; return thData; }
 function showTab(name) {
-  const th = name === 'theme';
-  $('paneSearch').hidden = th; $('paneTheme').hidden = !th;
-  $('tabSearch').classList.toggle('on', !th); $('tabTheme').classList.toggle('on', th);
+  const th = name === 'theme', co = name === 'coll';
+  $('paneSearch').hidden = th || co; $('paneColl').hidden = !co; $('paneTheme').hidden = !th;
+  $('tabSearch').classList.toggle('on', name === 'search'); $('tabColl').classList.toggle('on', co); $('tabTheme').classList.toggle('on', th);
   if (th) openThemeTab();
+  if (co) { renderColls(); if (state && state.update.running) watch(); }
 }
+$('tabColl').onclick = () => showTab('coll');
 $('tabSearch').onclick = () => showTab('search');
 $('tabTheme').onclick = () => { if (!$('fColl').value) { setSummary('先に、検索の対象を作ってください。', true); return; } showTab('theme'); };
 async function openThemeTab() {
@@ -597,7 +620,7 @@ $('aReset').onclick = async () => {
   if (r.error) { $('aResetMsg').textContent = r.error; return; }
   await refreshState(); await renderColls(); await renderThemes(); $('aResetMsg').textContent = 'すべて消しました。';
 };
-(async () => { try { await ready(); await refreshState(); if (!state.collections.length) $('btnColl').click(); else { for (const c of state.collections) { const q = await api.find_changes(c.name); if (q.pairs) { pendingNote = ('差し替えされた添付が ' + q.pairs + ' 件あります（「検索の対象・索引...」から反映できます）' + (q.undecided ? '。決められないもの ' + q.undecided + ' 件' : '')); setSummary(pendingNote, false); break; } } const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || ('索引を更新しました。' + (pendingNote ? '　' + pendingNote : '')), !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
+(async () => { try { await ready(); await refreshState(); if (!state.collections.length) showTab('coll'); else { for (const c of state.collections) { const q = await api.find_changes(c.name); if (q.pairs) { pendingNote = ('差し替えされた添付が ' + q.pairs + ' 件あります（「対象・索引」タブから反映できます）' + (q.undecided ? '。決められないもの ' + q.undecided + ' 件' : '')); setSummary(pendingNote, false); break; } } const r = await api.auto_update(); if (r.started) { setSummary('索引を更新しています...（更新中でも、検索できます）'); const t = setInterval(async () => { const u = await api.poll_update(); if (!u.running) { clearInterval(t); await refreshState(); setSummary(u.error || ('索引を更新しました。' + (pendingNote ? '　' + pendingNote : '')), !!u.error); } else setSummary('索引を更新しています... ' + u.done + ' / ' + u.total); }, 700); } } } catch (e) { setSummary('画面の準備に失敗しました: ' + e, true); } })();
 </script>
 </body>
 </html>

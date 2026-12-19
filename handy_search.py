@@ -127,7 +127,7 @@ class Api:
             return {"error": "検索の対象のフォルダーを選んでください。"}
         self.idx.set_collection(name, roots)
         applog.log("コレクションを保存: %s %s" % (name, roots))
-        return {"ok": True}
+        return {"ok": True, "name": name}
 
     def wipe_themes(self, coll):
         """この対象のまとめ（テーマと切り取り）を、すべて消す（索引・ファイルは、そのまま）。"""

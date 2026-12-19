@@ -46,7 +46,7 @@ def run():
         js("renderColls()"); time.sleep(0.5)
         js("document.querySelector('[data-act=upd]').click()")
         check('索引ができる（階層ごとの目次 15 + 文書 7 = 22 件）', waitfor("document.querySelector('#collList').textContent.includes('22 件を索引済み')", 30), True)
-        js("document.getElementById('cClose').click(); document.getElementById('fThread').checked = false"); time.sleep(0.5)
+        js("document.getElementById('tabSearch').click(); document.getElementById('fThread').checked = false"); time.sleep(0.5)
         js("document.getElementById('q').value='議事録'; document.getElementById('btnGo').click()"); time.sleep(1.5)
         check('結果は、文書だけ（目次は並ばない）', js("[...document.querySelectorAll('.item .badge:first-child')].map(e => e.textContent).filter(t => t === 'フォルダー').length"), 0)
         check('ふつうは、平らに並ぶ（木にならない）', js("document.querySelectorAll('.fnode').length"), 0)
@@ -126,7 +126,7 @@ def run():
         check('「まとめを全部消す」で、この対象のまとめが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
         api.th.add_clip('管理組合', '再び', '', '第1回理事会議事録.txt.md', 1, '第1回')
         # 消して作り直す（索引とまとめを消して、同じ場所から作り直す）
-        js("document.querySelector('#btnColl').click()"); time.sleep(0.6)
+        js("document.querySelector('#tabColl').click()"); time.sleep(0.6)
         js("document.querySelector('[data-act=reset]').click()"); time.sleep(0.5)
         t0 = time.time()
         while time.time() - t0 < 30 and not (api.idx.stats('管理組合')['docs'] >= 22): time.sleep(0.5)
@@ -134,7 +134,7 @@ def run():
         # 対象から外すとき、まとめも消すかを聞く（OK なら消える）
         api.th.add_clip('管理組合', '外す前', '', '第1回理事会議事録.txt.md', 1, '第1回')
         before = api.th.summary('管理組合')['themes']
-        js("window.confirm = () => true; document.querySelector('#btnColl').click()"); time.sleep(0.8)
+        js("window.confirm = () => true; document.querySelector('#tabColl').click()"); time.sleep(0.8)
         js("document.querySelector('[data-act=del]').click()"); time.sleep(1.2)
         check('対象を外し、まとめも消すと、まとめが無くなる', (before > 0, api.th.summary('管理組合')['themes']), (True, 0))
         print('RESULT', sum(results), '/', len(results), flush=True)
