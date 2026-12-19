@@ -107,6 +107,13 @@ def run():
         js("document.getElementById('thSort').value = 'name'; document.getElementById('thSort').dispatchEvent(new Event('change'))"); time.sleep(0.5)
         rels = js("[...document.querySelectorAll('#thClips .clip')].map(e => e.textContent)")
         check('文書名順で、第1回が、第2回より前に出る', len(rels) == 4 and next(i for i, t in enumerate(rels) if '第1回' in t) < next(i for i, t in enumerate(rels) if '第2回' in t), True)
+        # 名前が変わった文書の切り取りを、探し直す
+        api.th.add_clip('管理組合', '古い名前', '', '第1回理事会議事録.md', 1, '第1回')
+        js("renderThemes()"); time.sleep(0.8)
+        js("[...document.querySelectorAll('.throw')].find(e => e.textContent.includes('古い名前')).click()"); time.sleep(0.8)
+        check('見つからない切り取りがあると、「探し直す」ボタンが出る', js("!document.getElementById('thRelink').hidden"), True)
+        js("window.confirm = () => true; document.getElementById('thRelink').click()"); time.sleep(1.2)
+        check('名前が同じ文書へ付け替わる（ボタンが消え、メッセージが出る）', js("document.getElementById('thRelink').hidden && document.getElementById('thMsg').textContent.includes('付け替えました: 1 件')"), True)
         print('RESULT', sum(results), '/', len(results), flush=True)
     except Exception:
         import traceback; traceback.print_exc()

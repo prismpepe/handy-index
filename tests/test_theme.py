@@ -233,3 +233,25 @@ def test_書き出しの並びは_日付順_文書名順_追加した順を選�
     assert order("name") == [1, 2, 10]                                         # 文書名の順。数字は、数の大きさ（10 が 2 より後）
     assert order("added") == [2, 10, 1]
     assert hs_theme.name_key("a/第2回.md") < hs_theme.name_key("a/第10回.md") and hs_theme.name_key("Ａ１.md") == hs_theme.name_key("a1.md")
+
+
+def test_名前が変わった文書の切り取りを_名前が同じ文書へ付け替える_決められないものは触らない(tmp_path):
+    root = str(tmp_path / "d")
+    put(root, "【話】補正 ( 2026-06-23 更新 ) - blog.md", "# 補正\n\n## 手順\n\n本文です。\n")
+    put(root, "【話】新しい酒 - blog.md", "# 新しい酒\n\n本文です。\n")
+    put(root, "重複 - a.md", "# 重複\n\n本文\n")
+    put(root, "重複 - b.md", "# 重複\n\n本文\n")
+    idx = hs_index.Index(":memory:")
+    idx.set_collection("c", [root]); idx.update("c")
+    th = hs_theme.Themes(idx)
+    th.add_clip("c", "記事", "", "【話】補正.md", 1, "補正")                 # 作り直す前の名前（かっこ・サイト名なし）
+    th.add_clip("c", "記事", "", "【話】新しい酒.md", 1, "新しい酒")
+    th.add_clip("c", "記事", "", "重複.md", 1, "重複")                      # 同じ名前の文書が 2 つ（決められない）
+    th.add_clip("c", "記事", "", "消えた.md", 1, "x")
+    r = th.relink("c")
+    assert r == {"relinked": 2, "merged": 0, "ambiguous": 1, "notfound": 1}
+    got = {c["rel"]: c["missing"] for c in th.themes("c")[0]["clips"]}
+    assert got["【話】補正 ( 2026-06-23 更新 ) - blog.md"] is False and got["【話】新しい酒 - blog.md"] is False
+    assert got["重複.md"] is True and got["消えた.md"] is True                 # 触らない
+    assert th.relink("c")["relinked"] == 0                                    # 2 回目は、何もしない
+    assert hs_theme.stem_key("【話】補正 ( 2026-06-23 更新 ) - pepe’s blog.md") == hs_theme.stem_key("【話】補正.md")

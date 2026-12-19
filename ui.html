@@ -147,6 +147,7 @@ progress { flex: 1; }
       <button id="thAll">すべて選ぶ</button><button id="thNone">選びを外す</button>
       <button id="thRm">選んだものを取り除く</button>
       <select id="thTo" title="移す先・コピー先のテーマ"></select><button id="thMove">移す</button><button id="thCopy">コピー</button>
+      <button id="thRelink" hidden title="索引に見つからない文書（名前が変わったもの）を、名前が同じ文書（更新日・サイト名を除く）が 1 つだけあれば、そちらへ付け替えます">見つからない文書を探し直す</button>
       <span id="thMsg" class="roots"></span></div>
     <div id="thClips"></div>
     <div id="thPrev"></div>
@@ -484,6 +485,7 @@ function renderClips() {
   $('thClipBar').hidden = $('thOps').hidden = !t;
   clipSel = new Set();
   if (!t) { $('thTitle').textContent = 'テーマを選んでください'; $('thCnt').textContent = ''; $('thClips').innerHTML = ''; $('thPrev').innerHTML = ''; return; }
+  $('thRelink').hidden = !t.clips.some(k => k.missing);
   $('thTitle').textContent = thLabel(t); $('thCnt').textContent = `${t.clips.length} か所`;
   const f = $('thClipFilter').value.trim().toLowerCase();
   let cl = t.clips.filter(k => !f || (k.title + ' ' + k.heading + ' ' + k.snippet).toLowerCase().includes(f));
@@ -513,6 +515,12 @@ $('thClips').addEventListener('click', async e => {
   const run = async (fn, ...a) => { const r = await fn(...a); $('pvMsg').textContent = r.error || r.note || ''; };
   $('pvView').onclick = () => run(api.open_viewer, k.doc_id, k.line, ''); $('pvEdit').onclick = () => run(api.open_editor, k.doc_id, k.line, ''); $('pvOrig').onclick = () => run(api.open_original, k.doc_id);
 });
+$('thRelink').onclick = async () => {
+  if (!confirm('索引に見つからない文書の切り取りを、名前が同じ文書（かっこの中の更新日と、終わりの「 - サイト名」は無視）が 1 つだけあれば、そちらへ付け替えます。\n決められないもの（同じ名前が複数・見つからない）は、そのまま残します。よろしいですか。')) return;
+  const r = await api.theme_relink($('fColl').value);
+  await renderThemes(curTheme);
+  $('thMsg').textContent = `付け替えました: ${r.relinked} 件` + (r.merged ? `（すでにあったので重ねなかったもの ${r.merged} 件）` : '') + `。決められなかったもの: 同じ名前が複数 ${r.ambiguous} 件、見つからない ${r.notfound} 件。`;
+};
 $('thAll').onclick = () => { document.querySelectorAll('.cpick').forEach(c => { c.checked = true; clipSel.add(+c.dataset.id); }); $('thMsg').textContent = `${clipSel.size} か所を選んでいます`; };
 $('thNone').onclick = () => { document.querySelectorAll('.cpick').forEach(c => c.checked = false); clipSel.clear(); $('thMsg').textContent = ''; };
 $('thRm').onclick = async () => { if (!clipSel.size) { $('thMsg').textContent = '取り除くものを選んでください。'; return; } if (!confirm(`選んだ ${clipSel.size} か所を、このテーマから取り除きます（文書は消えません）。よろしいですか。`)) return; await api.theme_remove_clips([...clipSel]); await renderThemes(curTheme); };

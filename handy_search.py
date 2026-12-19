@@ -396,6 +396,12 @@ class Api:
         n = self.th.move_clips([int(x) for x in (clip_ids or [])], int(to_theme_id), bool(copy))
         return {"n": n, "note": "%d か所を%sました。" % (n, "コピーし" if copy else "移し")}
 
+    def theme_relink(self, coll):
+        """見つからない文書の切り取りを、名前が同じ（更新日・サイト名を除く）文書へ付け替える。"""
+        r = self.th.relink(coll)
+        applog.log("切り取りの付け替え: %s %s" % (coll, r))
+        return r
+
     def theme_remove_clips(self, clip_ids):
         for x in clip_ids or []:
             self.th.remove_clip(int(x))

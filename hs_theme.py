@@ -32,6 +32,20 @@ _PATTERNS = [
 _HEADER = re.compile(r"^(\s*(?:>\s*)*)- \*\*(差出人|宛先|Cc|Bcc)\*\*:\s*(.*)$")
 
 
+_RE_PAREN = re.compile(r"[(（][^)）]*[)）]")
+_RE_SITE = re.compile(r"\s[-–—|｜]\s[^-–—|｜]*$")
+
+
+def stem_key(rel):
+    """名前が変わった文書を探し直す鍵。ファイル名（拡張子の前）から、かっこの中（更新日など）と、終わりの「 - サイト名」を除き、空白・記号を除いたもの。"""
+    import unicodedata
+    base = os.path.splitext(os.path.basename(rel.replace("\\", "/")))[0]
+    base = re.sub(r"\.(txt|pdf|docx?|xlsx?|pptx?|html?|mhtml?|csv|json|eml|msg)$", "", base, flags=re.I)        # Convert の「名前.pdf.md」の、元の拡張子も除く
+    t = unicodedata.normalize("NFKC", base).casefold()
+    t = _RE_SITE.sub("", _RE_PAREN.sub("", t).rstrip())
+    return re.sub(r"[\s_\-・.,、。:：!！?？'’\"]+", "", t)
+
+
 def name_key(rel):
     """文書名（ファイル名。拡張子の前）の並べ替えの鍵。全角半角・大小を同じに見て、数字は、数の大きさで比べる（第2回 < 第10回）。"""
     import unicodedata
@@ -84,6 +98,37 @@ class Themes:
             added += ok
             dup += not ok
         return added, dup
+
+    def relink(self, coll):
+        """索引に見つからない文書の切り取りを、名前が（かっこの中・「 - サイト名」を除いて）同じ文書が 1 つだけあれば、そちらへ付け替える。
+        文書を作り直して、名前が変わったとき（コピペから MHTML に変えたなど）に使う。決められないもの（同じ名前が複数・見つからない）は、触らない。
+        行は、同じ見出しの区画があればそこ、無ければ先頭。{relinked, merged（すでに同じ場所があったので、重ねなかった）, ambiguous, notfound}。"""
+        docs = {}
+        for d in self.db.execute("SELECT id, rel FROM docs WHERE coll=? AND kind <> 'フォルダー'", (coll,)):
+            docs.setdefault(stem_key(d["rel"]), []).append(d)
+        out = {"relinked": 0, "merged": 0, "ambiguous": 0, "notfound": 0}
+        with self.db:
+            for c in self.db.execute("SELECT c.* FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchall():
+                if self._doc(coll, c["rel"]):
+                    continue
+                cand = docs.get(stem_key(c["rel"]), [])
+                if not cand:
+                    out["notfound"] += 1
+                    continue
+                if len(cand) > 1:
+                    out["ambiguous"] += 1
+                    continue
+                d = cand[0]
+                sec = (self.db.execute("SELECT line FROM sec WHERE doc_id=? AND heading=? ORDER BY ord LIMIT 1", (d["id"], c["heading"])).fetchone() if c["heading"] else None) \
+                    or self.db.execute("SELECT line FROM sec WHERE doc_id=? ORDER BY ord LIMIT 1", (d["id"],)).fetchone()
+                line = sec["line"] if sec else 1
+                if self.db.execute("SELECT 1 FROM clips WHERE theme_id=? AND rel=? AND line=?", (c["theme_id"], d["rel"], line)).fetchone():
+                    self.db.execute("DELETE FROM clips WHERE id=?", (c["id"],))
+                    out["merged"] += 1
+                else:
+                    self.db.execute("UPDATE clips SET rel=?, line=? WHERE id=?", (d["rel"], line, c["id"]))
+                    out["relinked"] += 1
+        return out
 
     def create_theme(self, coll, theme, category=""):
         """空のテーマを作る（あれば、その id）。"""
