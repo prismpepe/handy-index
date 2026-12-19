@@ -424,10 +424,10 @@ $('collList').addEventListener('click', async e => {
       (r.pairs ? `<div class="row"><button class="primary" data-act="apply" data-n="${esc(b.dataset.n)}">反映する（Handy Convert で Markdown にして、索引を作り直します）</button></div>` : '');
   }
   if (b.dataset.act === 'apply') { const r = await api.apply_changes(b.dataset.n); if (r.error) $('cMsg').textContent = r.error; else watch(); await renderColls(); }
-  if (b.dataset.act === 'del' && confirm('「' + b.dataset.n + '」を、検索の対象から外します（索引だけを消します。ファイルは消えません）。')) {
+  if (b.dataset.act === 'del') {
     const s = await api.collection_themes(b.dataset.n);
-    const drop = s.themes > 0 && confirm(`この対象の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）も、消しますか。\n\n［OK］消す　［キャンセル］残す\n\n残すと、同じ名前で対象を足し直したときに、まとめが戻ります。ファイルを消したり、作り直したりしたときは、切り取りの行き先が無くなっているので、「消す」ほうが安全です。`);
-    await api.remove_collection(b.dataset.n, drop); await renderColls();
+    const mt = s.themes > 0 ? `\nこの対象の「まとめ」（テーマ ${s.themes} 個・切り取り ${s.clips} か所）も、いっしょに消えます。` : '';
+    if (confirm('「' + b.dataset.n + '」を、検索の対象から外します。索引を消します。ファイルは消えません。' + mt + '\n\nよろしいですか。')) { await api.remove_collection(b.dataset.n, true); await renderColls(); }
   }
 });
 $('btnColl').onclick = async () => { await renderColls(); $('dlgColl').showModal(); if (state.update.running) watch(); };

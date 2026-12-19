@@ -266,3 +266,15 @@ def test_まとめの規模を数え_対象のまとめだけを消せる(tmp_pa
     th.add_clip("d", "別", "", "x.md", 1)
     th.drop_coll("c")
     assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象のまとめは、残る
+
+
+def test_対象を外すと_まとめも消え_足し直しても_古い切り取りが戻らない(tmp_path):
+    import handy_search
+    idx, th = setup(tmp_path)
+    th.add_clip("c", "洗浄", "", "元.md", 1)
+    import types
+    api = types.SimpleNamespace(idx=idx, th=th)
+    assert handy_search.Api.collection_themes(api, "c") == {"themes": 1, "clips": 1}
+    handy_search.Api.remove_collection(api, "c")
+    idx.set_collection("c", [str(tmp_path / "d")]); idx.update("c")                      # 同じ名前で、足し直す
+    assert th.themes("c") == []                                                         # 古い切り取りは、戻らない

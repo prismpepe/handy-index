@@ -130,11 +130,12 @@ class Api:
         return {"ok": True}
 
     def collection_themes(self, name):
-        """この対象の、まとめの規模（対象から外すとき、まとめも消すかを聞くため）。"""
+        """この対象の、まとめの規模（対象から外すとき、消える数を知らせるため）。"""
         return self.th.summary(str(name))
 
-    def remove_collection(self, name, drop_themes=False):
-        """対象から外す（索引だけを消す）。drop_themes なら、この対象のまとめ（テーマと切り取り）も消す。ふつうは、まとめは残る。"""
+    def remove_collection(self, name, drop_themes=True):
+        """対象から外す。索引と、この対象のまとめ（テーマと切り取り）を消す（ファイルは消えない）。まとめは、文書の名前で覚えているので、
+        対象を外したあとに残すと、同じ名前で足し直したとき、行き先の無い切り取りが戻る。索引の作り直し（更新）では、まとめは残る。"""
         self.idx.delete_collection(str(name))
         if drop_themes:
             self.th.drop_coll(str(name))
