@@ -31,7 +31,7 @@ def parse_origin(text):
     for line in head.split("-->", 1)[0].split("\n")[1:]:
         k, sep, v = line.partition(": ")
         if sep:
-            out[k.strip()] = v.strip()
+            out[k.strip()] = v.strip().replace("&#45;", "-")
     return out
 
 
