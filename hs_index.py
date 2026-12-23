@@ -358,11 +358,15 @@ class Index:
         r"第\s*\d+\s*[回号期次版章]", r"v\s*\d+(\.\d+)*", r"\d+(\.\d+)+",   # 第3回・v2・1.2.3
         r"\d+\s*[年月日号回]", r"\d+")]
 
+    # 見出しの無い文書は、ファイル名（「名前.pdf」）が題になる。見出しのある文書と同じ系列になるように、元の拡張子は除く
+    _RE_EXT = re.compile(r"\.(pdf|docx?|xlsx?|xlsm|pptx?|txt|html?|mhtml?|csv|json|eml|msg)\s*$", re.I)
+
     @classmethod
     def series_key(cls, title, loose=True):
         """題から、年月・連番・版の数字を除いたもの（同じ名前の系列かを見る鍵）。短すぎるものは、空（まとめない）。
         loose は、記号と空白の違いも無視する（先に取り除くので、区切りの書き方が違っても、同じ鍵になる）。"""
-        t = hs_text.loose(title) if loose else hs_text.normalize(title or "")
+        title = cls._RE_EXT.sub("", hs_text.normalize(title or ""))
+        t = hs_text.loose(title) if loose else title
         for rx in cls._RE_SERIES:
             t = rx.sub("" if loose else " ", t)
         t = re.sub(r"[\s_\-・.,、。:：()（）\[\]【】]+", "", t)
