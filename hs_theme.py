@@ -8,6 +8,8 @@ import json
 import os
 import re
 import time
+from urllib.parse import quote, unquote
+from urllib.request import url2pathname
 
 import hs_text
 
@@ -345,11 +347,27 @@ class Themes:
             out.append(t.lstrip("> ").strip() if t.startswith(">") else t)
         return out
 
+    def _relink(self, text, base):
+        """抜き書きの中の、相対パスのリンク・画像（元の文書の場所が基準）を、目録のどこからでも開けるリンクに書き換える。
+        Web とメールのリンクは、そのまま。行き先のファイルが無いものと、base が無いとき（個人情報を伏せる）は、文字だけにする。"""
+        def sub(m):
+            label, target = m.group(1), m.group(2).strip("<>")
+            if re.match(r"(?:https?|mailto):", target, re.I):
+                return m.group(0)
+            if base and not target.startswith("#"):
+                if target.lower().startswith("file:"):
+                    path = url2pathname(unquote(target[5:]))
+                else:
+                    path = os.path.join(base, unquote(target.split("#")[0]))
+                if os.path.isfile(path):
+                    return "[%s](<%s>)" % (label, self._url(os.path.normpath(path)))
+            return label
+        return _MDLINK.sub(sub, text)
+
     @staticmethod
-    def _unlink(text):
-        """抜き書きの中の、ローカルのリンク・画像（元の文書の場所が基準で、目録の場所からは開けない）は、文字だけにする。
-        Web とメールのリンクは、残す。元の文書は「出典」から開く。"""
-        return _MDLINK.sub(lambda m: m.group(0) if re.match(r"<?(?:https?|mailto):", m.group(2), re.I) else m.group(1), text)
+    def _visible(text):
+        """画面で見える長さを量るための、リンク先を除いた文字列。"""
+        return _MDLINK.sub(lambda m: m.group(1), text)
 
     @staticmethod
     def _emph(text, words):
@@ -361,25 +379,28 @@ class Themes:
 
     def _excerpt(self, c, seen, limit):
         """要点。語（検索した語）のある文を、前から順に抜き出す。語が無いとき・見つからないときは、先頭から。limit 文字まで。"""
-        lines = [self._unlink(l) for l in self._lines(c, seen)]
+        lines = [self._relink(l, c.get("base")) for l in self._lines(c, seen)]
         units = [u for l in lines for u in _UNIT.findall(l) if u.strip()]
         ws = [hs_text.normalize(w) for w in c["words"] if w]
         hits = [u for u in units if ws and any(w in hs_text.normalize(u) for w in ws)] if ws else []
         if ws and not hits:                                              # 語が、本文でなく、メールの先頭・添付の表にだけあるとき: その行を出す
             for l in c["text"].split("\n"):
-                t = self._unlink(l.strip())
+                t = self._relink(l.strip(), c.get("base"))
                 if (t.startswith("- **") or _TABLE.match(t)) and any(w in hs_text.normalize(t) for w in ws) and not set(t) <= set("|-: "):
                     hits.append(re.sub(r"\s*\|\s*", "｜", t.strip("|").strip()) if t.startswith("|") else t.replace("**", ""))
         chosen = hits or units
         out, n = [], 0
         for u in chosen:
             u = u.strip()
-            if len(u) > 160:                                              # 長い文は、語のまわりだけ
+            size = len(self._visible(u))
+            if size > 160:                                                # 長い文は、語のまわりだけ（途中で切れるので、リンクは文字にする）
+                u = self._visible(u)
                 k = min([x for x in (hs_text.normalize(u).find(w) for w in ws) if x >= 0] or [0])
                 u = ("…" if k > 60 else "") + u[max(0, k - 60):k + 100] + "…"
-            if out and limit is not None and n + len(u) > limit:
+                size = len(u)
+            if out and limit is not None and n + size > limit:
                 break
-            out.append(u); n += len(u)
+            out.append(u); n += size
         more = len(chosen) > len(out)
         return [self._emph(u, c["words"]) for u in out], more
 
@@ -393,6 +414,8 @@ class Themes:
         p = path.replace("\\", "/")
         for a, b in (("%", "%25"), ("#", "%23"), ("?", "%3F"), ("<", "%3C"), (">", "%3E")):
             p = p.replace(a, b)
+        # 空白（全角も）は符号にする。抜き書きを整えるときに、連続する空白がまとめられて、行き先が変わるのを防ぐ
+        p = re.sub(r"\s", lambda m: quote(m.group(0)), p)
         return "file:///" + p
 
     def _src(self, c, masker):
@@ -413,6 +436,7 @@ class Themes:
         if c["missing"]:
             return '### <a id="clip-%d"></a>[%d] %s\n\n- （元の文書が、索引に見つかりません）\n\n' % (n, n, self._plain(c["title"]))
         src = self._src(c, masker)
+        c = dict(c, base="" if masker.on or not c["path"] else os.path.dirname(c["path"]))
         if fmt == "draft":
             body = "\n".join(self._lines_draft(c, seen))
             quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
@@ -437,7 +461,7 @@ class Themes:
         for i, l in enumerate(c["text"].split("\n")):
             if i == 0 and l.lstrip().startswith("#"):
                 continue
-            out.append(self._unlink(l))
+            out.append(self._relink(l, c.get("base")))
         return [re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")]
 
 
