@@ -437,22 +437,22 @@ def test_メールの引用の重複は_元のメールの下にまとめる_消
     assert len(r) == 1 and r[0]["rel"] == "返信0.md" and len(r[0]["quoted_in"]) == 2
 
 
-def test_やり取りでまとめる_件名のRe_Fwdを除く_日付が離れたら別_消さずに入れる(tmp_path):
+def test_やり取りでまとめる_件名のRe_Fwdを除く_日付が離れても同じ_消さずに入れる(tmp_path):
     root = str(tmp_path / "d")
     def mail(name, subj, day, body):
         put(root, name, "# %s\n\n- **差出人**: A\n- **日時**: %s 10:00:00+09:00\n\n%s\n" % (subj, day, body))
     mail("a.md", "排水管の洗浄のお知らせ", "2026-01-01", "排水管の洗浄について。")
     mail("b.md", "Re: 排水管の洗浄のお知らせ", "2026-01-03", "排水管の洗浄、了解です。排水管。")
     mail("c.md", "RE：Fwd: 排水管の洗浄のお知らせ", "2026-01-05", "排水管の洗浄の件。")
-    mail("d.md", "排水管の洗浄のお知らせ", "2026-09-01", "排水管の洗浄について、秋の分です。")       # 8 か月後: 別のやり取り
+    mail("d.md", "排水管の洗浄のお知らせ", "2026-09-01", "排水管の洗浄について、秋の分です。")       # 8 か月後でも、同じやり取り
     mail("e.md", "別件", "2026-01-02", "排水管の別の話です。")
     idx = hs_index.Index(":memory:")
     idx.set_collection("c", [root])
     idx.update("c")
     r = idx.search("排水管", limit=100, thread=True)
-    assert len(r) == 3 and idx.last_threaded == 2 and idx.last_total == 3
+    assert len(r) == 2 and idx.last_threaded == 3 and idx.last_total == 2
     big = [d for d in r if d.get("thread")]
-    assert len(big) == 1 and len(big[0]["thread"]) == 2 and {d["rel"] for d in big[0]["thread"]} | {big[0]["rel"]} == {"a.md", "b.md", "c.md"}
+    assert len(big) == 1 and len(big[0]["thread"]) == 3 and {d["rel"] for d in big[0]["thread"]} | {big[0]["rel"]} == {"a.md", "b.md", "c.md", "d.md"}
     assert [d["date"] for d in big[0]["thread"]] == sorted(d["date"] for d in big[0]["thread"])       # 日付順
     assert len(idx.search("排水管", limit=100, thread=False)) == 5                                    # まとめない設定なら、全部
 

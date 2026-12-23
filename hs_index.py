@@ -310,12 +310,9 @@ class Index:
         return sorted(out)
 
     _RE_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|(re|fw|fwd)\s+)+", re.I)
-    THREAD_GAP_DAYS = 90
-
     def _thread(self, results, loose=True):
-        """メールを、やり取り（件名から Re:・Fwd: を除いたものが同じ。日付が 90 日以上離れたら別）ごとに 1 件にまとめる。
+        """メールを、やり取り（件名から Re:・Fwd: を除いたものが同じ。期間では分けない）ごとに 1 件にまとめる。
         代表は、いちばん強く一致したメール（強さが同じなら、古いほう）。ほかは「thread」に、日付順に入れる（消さない）。"""
-        from datetime import datetime
         groups = {}
         for d in results:
             if d["kind"] != "メール" or d["is_att_hint"] or not d["title"]:
@@ -325,29 +322,14 @@ class Index:
             if k:
                 groups.setdefault(k, []).append(d)
 
-        def day(d):
-            try:
-                return datetime.fromisoformat((d["date"] or "")[:10]).toordinal()
-            except ValueError:
-                return None
         gone = set()
         for ds in groups.values():
             if len(ds) < 2:
                 continue
             ds.sort(key=lambda d: d["date"] or "")
-            chains, cur, prev = [], [], None
-            for d in ds:
-                n = day(d)
-                if cur and (n is None or prev is None or n - prev > self.THREAD_GAP_DAYS):
-                    chains.append(cur); cur = []
-                cur.append(d); prev = n
-            chains.append(cur)
-            for ch in chains:
-                if len(ch) < 2:
-                    continue
-                rep = min(ch, key=lambda d: (d["score"], d["date"] or ""))
-                rep["thread"] = [d for d in ch if d is not rep]
-                gone.update(id(d) for d in rep["thread"])
+            rep = min(ds, key=lambda d: (d["score"], d["date"] or ""))
+            rep["thread"] = [d for d in ds if d is not rep]
+            gone.update(id(d) for d in rep["thread"])
         self.last_threaded = len(gone)
         gone |= self._series(results, loose)
         return [d for d in results if id(d) not in gone]
