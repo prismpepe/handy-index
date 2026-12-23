@@ -346,20 +346,28 @@ class Themes:
         return out
 
     @staticmethod
+    def _unlink(text):
+        """抜き書きの中の、ローカルのリンク・画像（元の文書の場所が基準で、目録の場所からは開けない）は、文字だけにする。
+        Web とメールのリンクは、残す。元の文書は「出典」から開く。"""
+        return _MDLINK.sub(lambda m: m.group(0) if re.match(r"<?(?:https?|mailto):", m.group(2), re.I) else m.group(1), text)
+
+    @staticmethod
     def _emph(text, words):
+        parts = _URLPART.split(text)          # 奇数番目は、リンク先・URL（強調を入れると、壊れる）
         for w in sorted({w for w in words if len(w) >= 2}, key=len, reverse=True):
-            text = re.sub("(%s)" % re.escape(w), r"**\1**", text, flags=re.I) if "**" not in w else text
-        return text.replace("****", "")
+            if "**" not in w:
+                parts[::2] = [re.sub("(%s)" % re.escape(w), r"**\1**", p, flags=re.I) for p in parts[::2]]
+        return "".join(p if i % 2 else p.replace("****", "") for i, p in enumerate(parts))
 
     def _excerpt(self, c, seen, limit):
         """要点。語（検索した語）のある文を、前から順に抜き出す。語が無いとき・見つからないときは、先頭から。limit 文字まで。"""
-        lines = self._lines(c, seen)
-        units = [u for l in lines for u in re.findall(r"[^。！？!?]+[。！？!?]?", l) if u.strip()]
+        lines = [self._unlink(l) for l in self._lines(c, seen)]
+        units = [u for l in lines for u in _UNIT.findall(l) if u.strip()]
         ws = [hs_text.normalize(w) for w in c["words"] if w]
         hits = [u for u in units if ws and any(w in hs_text.normalize(u) for w in ws)] if ws else []
         if ws and not hits:                                              # 語が、本文でなく、メールの先頭・添付の表にだけあるとき: その行を出す
             for l in c["text"].split("\n"):
-                t = l.strip()
+                t = self._unlink(l.strip())
                 if (t.startswith("- **") or _TABLE.match(t)) and any(w in hs_text.normalize(t) for w in ws) and not set(t) <= set("|-: "):
                     hits.append(re.sub(r"\s*\|\s*", "｜", t.strip("|").strip()) if t.startswith("|") else t.replace("**", ""))
         chosen = hits or units
@@ -429,12 +437,17 @@ class Themes:
         for i, l in enumerate(c["text"].split("\n")):
             if i == 0 and l.lstrip().startswith("#"):
                 continue
-            out.append(l)
+            out.append(self._unlink(l))
         return [re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip("\n")]
 
 
 _SIGN = re.compile(r"^(?:--\s?|[―ー─━＝=＿_*＊]{5,}|Sent from my .*|-----Original Message-----)$")          # 署名の始まり（「---」は、メールの先頭と本文の仕切りなので、違う）
 _TABLE = re.compile(r"^\|.*\|$")
+# [文字](リンク先) と ![代替](画像)。文字は [] の入れ子を 1 段、リンク先は <…> か、() の入れ子を 1 段まで
+_MDLINK = re.compile(r"!?\[((?:[^\[\]]|\[[^\[\]]*\])*)\]\((<[^>]*>|(?:[^()\s]|\([^()\s]*\))+)(?:\s+\"[^\"]*\")?\)")
+_URLPART = re.compile(r"(\]\(<[^>]*>\)|\]\([^)\s]*\)|<?https?://[^\s>)]+>?)")
+# 1 文（。！？で切る。リンク先や URL の中の ? ! では切らない）
+_UNIT = re.compile(r"(?:\]\(<[^>]*>\)|\]\([^)\s]*\)|https?://[^\s>)]+|[^。！？!?])+[。！？!?]?")
 
 
 class _Masker:
