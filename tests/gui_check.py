@@ -163,6 +163,9 @@ def run():
     check('検索結果に、まとめる選びの欄が出る（初めは、全部が入っている）', js("!document.getElementById('bulk').hidden && [...document.querySelectorAll('.pick')].every(c => c.checked)"), True)
     js("document.querySelector('.pick').click()"); time.sleep(0.3)
     check('1 件外すと、件数が 1 減る', js("document.getElementById('bkCount').textContent.startsWith('%d 件')" % (n_all - 1)), True)
+    js("window.__u = [last.results[0].under, last.results[1].under, last.under]; last.results[0].under = 2; last.results[1].under = 3; last.under = 5; bulkCount(); null")     # 外した 1 件目の下に 2 件、2 件目の下に 3 件ある場合
+    check('件数は、下にたたんだ分を足し、外した文書は下ごと引く', js("document.getElementById('bkCount').textContent"), '%d 件を入れる（下にたたんだ 3 件を含む、外した 3 件を除く）' % (n_all + 5 - 3))
+    js("last.results[0].under = window.__u[0]; last.results[1].under = window.__u[1]; last.under = window.__u[2]; bulkCount(); null")
     js("document.querySelectorAll('.item').forEach(e => e.style.paddingBottom = '300px'); document.getElementById('list').scrollTop = 99999; null"); time.sleep(0.5)
     check('一覧を下までスクロールしても、「選定リストに入れる」が見えている', js("(() => { const l = document.getElementById('list'), b = document.getElementById('bkAdd').getBoundingClientRect(), r = l.getBoundingClientRect(); const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return l.scrollTop > 0 && b.top >= r.top && b.bottom <= r.bottom && at === document.getElementById('bkAdd'); })()"), True)
     js("document.querySelectorAll('.item').forEach(e => e.style.paddingBottom = ''); document.getElementById('list').scrollTop = 0; null"); time.sleep(0.2)

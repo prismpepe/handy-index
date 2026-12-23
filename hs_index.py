@@ -294,10 +294,23 @@ class Index:
         if thread:
             results = self._thread(results, loose)
         self.last_total = len(results)
+        self.last_under = 0
+        for d in results:
+            d["under"] = len(self.members(d)) - 1            # 下にたたんだ文書の数（選定リストに、いっしょに入る分）
+            self.last_under += d["under"]
         self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
         self.last_versions = sum(len(d.get("same_in", ())) for d in results)
         self._group(results, order, coll)
         return results[offset:offset + limit]
+
+    @classmethod
+    def members(cls, d):
+        """代表の文書と、その下にたたんだ文書（やり取り・系列・版違い。入れ子も）。引用の重複（quoted_in）は、同じ文なので含めない。"""
+        out = [d]
+        for k in ("thread", "series", "same_in"):
+            for x in d.get(k) or ():
+                out += cls.members(x)
+        return out
 
     def places(self, coll=None, depth=3):
         """フォルダー変換の文書の場所（container）を、上から depth 段までの形で、重ならないように並べる（絞り込みの選択肢）。"""

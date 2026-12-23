@@ -313,7 +313,7 @@ class Api:
             applog.log("検索に失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "検索できませんでした（%s: %s）" % (type(e).__name__, e)}
         words = [] if p.get("regex") else (hs_query.parse(str(p.get("q") or ""))[1] if p.get("q") else [])
-        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "folded": getattr(self.idx, "last_folded", 0), "versions": getattr(self.idx, "last_versions", 0), "threaded": getattr(self.idx, "last_threaded", 0), "series": getattr(self.idx, "last_series", 0)}
+        return {"results": results, "words": words, "count": len(results), "total": self.idx.last_total, "under": getattr(self.idx, "last_under", 0), "folded": getattr(self.idx, "last_folded", 0), "versions": getattr(self.idx, "last_versions", 0), "threaded": getattr(self.idx, "last_threaded", 0), "series": getattr(self.idx, "last_series", 0)}
 
     def theme_add_search(self, coll, theme, category, params, excluded=None, with_thread=True):
         """いまの検索の結果すべて（画面に出ていない分も）を、テーマに足す。外したもの（excluded: 文書の id）は除く。
@@ -330,7 +330,7 @@ class Api:
         for d in results:
             if d["doc_id"] in ex:
                 continue
-            for x in [d] + ((d.get("thread") or []) + (d.get("series") or []) + (d.get("same_in") or []) if with_thread else []):
+            for x in (hs_index.Index.members(d) if with_thread else [d]):
                 if x["doc_id"] in ex or x["doc_id"] in seen:
                     continue
                 seen.add(x["doc_id"])

@@ -613,6 +613,8 @@ def test_まとめて足すと_下にたたんだ版も入り_代表を外すと
     api = types.SimpleNamespace(th=th, _run_search=run)
     handy_search.Api.theme_add_search(api, "c", "全部", "", {"q": "ダークモード"})
     assert th.summary("c")["clips"] == 3
+    shown = run({}, 100, 0)                                      # 画面に出す件数: 代表の数 + たたんだ数 = 実際に入る数
+    assert idx.last_total + idx.last_under == 3 and sum(d["under"] for d in shown) == 1
     rep = next(d for d in run({}, 100, 0) if d.get("same_in"))
     handy_search.Api.theme_add_search(api, "c", "外す", "", {"q": "ダークモード"}, excluded=[rep["doc_id"]])
     assert [len(t["clips"]) for t in th.themes("c") if t["name"] == "外す"] == [1]

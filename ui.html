@@ -319,7 +319,7 @@ async function doSearch(more) {
   if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
   if (more === true && last && last.results) {              // 続きを、いまの一覧の後ろに足す（選んでいる文書は、そのまま）
     const base = last.results.length;
-    last.results = last.results.concat(r.results); last.total = r.total; last.count = last.results.length;
+    last.results = last.results.concat(r.results); last.total = r.total; last.under = r.under; last.count = last.results.length;
     const box = $('moreBox'); if (box) box.remove();
     renderItems();
     setSummary(last.total > last.count ? `${last.total} 件のうち、${last.count} 件を表示しています` : `${last.count} 件`);
@@ -387,7 +387,19 @@ $('items').addEventListener('click', e => {
   if (fh) { const n = fh.parentElement, p = n.dataset.path; n.classList.toggle('collapsed'); n.classList.contains('collapsed') ? collapsed.add(p) : collapsed.delete(p); fh.querySelector('.car').textContent = n.classList.contains('collapsed') ? '▸' : '▾'; return; }
   const it = e.target.closest('.item'); if (it) select(+it.dataset.i);
 });
-function bulkCount() { if (!last) return 0; const n = last.total - excluded.size; $('bkCount').textContent = `${n} 件を入れる（外した ${excluded.size} 件を除く）`; $('bulk').hidden = !last.total; return n; }
+// 入る件数: 画面に出ていない分と、下にたたんだ文書（withUnder）も数える。外した文書は、下の文書ごと除く
+function pickCount(withUnder) {
+  const out = last.results.filter(x => excluded.has(x.doc_id)).reduce((a, x) => a + 1 + (withUnder ? x.under || 0 : 0), 0);
+  return { n: last.total + (withUnder ? last.under || 0 : 0) - out, out };
+}
+function bulkCount() {
+  if (!last) return 0;
+  const { n, out } = pickCount(true);
+  const hidden = n - (last.total - excluded.size), notes = [];          // たたんだ分（外したものを除く）
+  if (hidden) notes.push(`下にたたんだ ${hidden} 件を含む`);
+  if (out) notes.push(`外した ${out} 件を除く`);
+  $('bkCount').textContent = `${n} 件を入れる${notes.length ? '（' + notes.join('、') + '）' : ''}`; $('bulk').hidden = !last.total; return n;
+}
 $('items').addEventListener('change', e => {
   if (e.target.classList.contains('fpick')) {                  // フォルダーのチェック: 中の文書を、まとめて、含める・外す
     const on = e.target.checked;
@@ -643,7 +655,8 @@ $('thMove').onclick = moveOrCopy(false); $('thCopy').onclick = moveOrCopy(true);
 // ---- 検索結果からの追加（入力で絞り込む） ----
 async function openAdd(x, d, bulk) {
   const c = $('fColl').value; await loadThemes();
-  $('addWhat').textContent = bulk ? `いまの検索の結果すべて（${bulkCount()} 件。外したものは除く。画面に出ていない分も含む）＝ 対象「${c}」` : `${pl(d.title)}　› ${pl(d.heading) || '（先頭）'}（${d.line} 行目から）　＝ 対象「${c}」`;
+  const what = () => bulk ? `いまの検索の結果すべて（${pickCount($('addThread').checked).n} 件。外したものは除く。画面に出ていない分も含む）＝ 対象「${c}」` : `${pl(d.title)}　› ${pl(d.heading) || '（先頭）'}（${d.line} 行目から）　＝ 対象「${c}」`;
+  $('addWhat').textContent = what(); $('addThread').onchange = () => { $('addWhat').textContent = what(); };
   $('addThreadBox').hidden = !bulk; $('addOpen').hidden = true;
   $('addList').innerHTML = thData.themes.map(t => `<option value="${esc(thLabel(t))}">`).join('');
   $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
