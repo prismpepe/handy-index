@@ -142,7 +142,6 @@ progress { flex: 1; }
 </div>
 <div id="paneColl" hidden>
   <div id="cSide">
-    <div class="thbar"><input type="text" id="cFilter" placeholder="対象を絞り込む" style="flex:1"></div>
     <div id="cList"></div>
     <div class="coll"><b>検索するフォルダーを登録</b><div class="roots">名前とフォルダーを登録すると、検索できるようになります。</div>
       <div class="row"><input type="text" id="cName" placeholder="名前（例: 管理組合）" size="16" style="flex:1;min-width:0"></div>
@@ -418,11 +417,11 @@ $('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').chec
 let curColl = '';
 async function renderColls() {
   await refreshState();
-  const u = state.update, f = $('cFilter').value.trim().toLowerCase();
+  const u = state.update;
   if (!state.collections.some(c => c.name === curColl)) curColl = state.collections.length ? ($('fColl').value && state.collections.some(c => c.name === $('fColl').value) ? $('fColl').value : state.collections[0].name) : '';
-  $('cList').innerHTML = state.collections.filter(c => !f || c.name.toLowerCase().includes(f)).map(c =>
+  $('cList').innerHTML = state.collections.map(c =>
     `<div class="crow${c.name === curColl ? ' sel' : ''}" data-n="${esc(c.name)}"><b>${esc(c.name)}</b><span class="roots">${u.running && u.coll === c.name ? '更新中 ' + u.done + ' / ' + u.total : c.docs + ' 件'}</span></div>`).join('')
-    || `<div class="roots" style="padding:10px">${state.collections.length ? '該当する対象がありません。' : 'まだ対象がありません。下で登録してください。'}</div>`;
+    || '<div class="roots" style="padding:10px">まだ対象がありません。下で登録してください。</div>';
   const c = state.collections.find(c => c.name === curColl);
   $('collList').innerHTML = c ? `<div class="coll"><h3 style="margin:0 0 4px">${esc(c.name)}</h3><span class="roots">${c.docs} 件を索引済み${c.skipped ? '・入れなかったもの ' + c.skipped + ' 件' : ''}${c.unsearchable ? '・検索できない書類 ' + c.unsearchable + ' 件' : ''}${c.att_no_md ? '・添付が Markdown になっていないメール ' + c.att_no_md + ' 件（Convert の「メールの添付ファイルも Markdown にする」を入れて変換し直すと、添付の中身も検索できます）' : ''}</span>
     <div class="roots">${c.roots.map(esc).join('<br>')}</div>
@@ -437,7 +436,6 @@ async function renderColls() {
     ${u.coll === c.name && u.error ? `<div class="note">${esc(u.error)}</div>` : ''}</div>` : '<div class="roots">左の一覧から、対象を選んでください。対象が無いときは、左の下の「検索するフォルダーを登録」で、Handy Convert で変換した Markdown のフォルダーを足します。</div>';
 }
 $('cList').addEventListener('click', e => { const r = e.target.closest('.crow'); if (!r) return; curColl = r.dataset.n; renderColls(); });
-$('cFilter').oninput = renderColls;
 let poll = null;
 function watch() { clearInterval(poll); poll = setInterval(async () => { await renderColls(); if (!state.update.running) { clearInterval(poll); poll = null; } }, 500); }
 $('collList').addEventListener('click', async e => {
