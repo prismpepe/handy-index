@@ -56,6 +56,34 @@ def name_key(rel):
     return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", t) if p]
 
 
+def read_words(path):
+    """伏せる語のファイル（.txt / .md）を読む。1 行に「語=代わりの言葉」。# の行は無視し、行頭の - は付いていてもよい。[(語, 代わり)] を返す。"""
+    try:
+        with open(path, "rb") as f:
+            data = f.read(1_000_001)
+    except OSError:
+        raise ValueError("伏せる語のファイルを読めません: %s" % path)
+    if len(data) > 1_000_000:
+        raise ValueError("伏せる語のファイルが大きすぎます（1MB まで）: %s" % path)
+    for enc in ("utf-8-sig", "cp932"):
+        try:
+            text = data.decode(enc)
+            break
+        except UnicodeDecodeError:
+            pass
+    else:
+        raise ValueError("伏せる語のファイルの文字コードが読めません（UTF-8 で保存してください）: %s" % path)
+    out = []
+    for line in text.splitlines():
+        line = re.sub(r"^[-*+]\s+", "", line.strip())
+        if not line or line.startswith("#"):
+            continue
+        a, _, b = re.sub("＝", "=", line).partition("=") if "=" in line or "＝" in line else (line, "", "")
+        if a.strip():
+            out.append((a.strip(), b.strip() or "［伏せ字］"))
+    return out
+
+
 class Themes:
     def __init__(self, idx):
         self.idx = idx
@@ -138,12 +166,34 @@ class Themes:
         c = self.db.execute("SELECT COUNT(*) FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchone()[0]
         return {"themes": t, "clips": c}
 
-    def drop_coll(self, coll):
-        """この対象の、選定リスト（テーマと抜粋）をすべて消す。"""
+    def drop_themes(self, coll):
+        """この対象の、テーマと抜粋をすべて消す（伏せ字の設定は、残す）。"""
         with self.db:
             self.db.execute("DELETE FROM clips WHERE theme_id IN (SELECT id FROM themes WHERE coll=?)", (coll,))
             self.db.execute("DELETE FROM themes WHERE coll=?", (coll,))
-            self.db.execute("DELETE FROM meta WHERE k=?", ("mask:" + coll,))                 # 伏せ字の設定も、消す
+
+    def drop_coll(self, coll):
+        """この対象を外すときなど: テーマと抜粋に加えて、伏せ字の設定も消す。"""
+        self.drop_themes(coll)
+        with self.db:
+            self.db.execute("DELETE FROM meta WHERE k=?", ("mask:" + coll,))
+
+    def delete_category(self, coll, category):
+        """このカテゴリーのテーマ（と抜粋）を、すべて消す。消したテーマの数を返す。"""
+        ids = [r[0] for r in self.db.execute("SELECT id FROM themes WHERE coll=? AND category=?", (coll, category or ""))]
+        for i in ids:
+            self.delete_theme(i)
+        return len(ids)
+
+    def rename_category(self, coll, old, new):
+        new = (new or "").strip()
+        if new == old:
+            return
+        dup = self.db.execute("SELECT a.name FROM themes a JOIN themes b ON a.coll=b.coll AND a.name=b.name WHERE a.coll=? AND a.category=? AND b.category=?", (coll, old, new)).fetchone()
+        if dup:
+            raise ValueError("変更先のカテゴリーに、同じ名前のテーマ「%s」があります。" % dup[0])
+        with self.db:
+            self.db.execute("UPDATE themes SET category=? WHERE coll=? AND category=?", (new, coll, old))
 
     def create_theme(self, coll, theme, category=""):
         """空のテーマを作る（あれば、その id）。"""
@@ -194,12 +244,18 @@ class Themes:
     def get_mask(self, coll):
         r = self.db.execute("SELECT v FROM meta WHERE k=?", ("mask:" + coll,)).fetchone()
         d = json.loads(r[0]) if r else {}
-        return {"on": bool(d.get("on", False)), "words": d.get("words", [])}
+        out = {"on": bool(d.get("on", False)), "words": d.get("words", [])}          # words は、以前の版で画面に入力した語（ファイルに移すまで残る）
+        if d.get("file"):
+            out["file"] = d["file"]
+        return out
 
-    def set_mask(self, coll, on, words):
-        words = [[str(a).strip(), str(b).strip() or "［伏せ字］"] for a, b in words if str(a).strip()]
+    def set_mask(self, coll, on, words=None, file=None):
+        """words・file は、None なら今のまま（file は "" で外す）。"""
+        cur = self.get_mask(coll)
+        words = cur["words"] if words is None else [[str(a).strip(), str(b).strip() or "［伏せ字］"] for a, b in words if str(a).strip()]
+        d = {"on": bool(on), "words": words, "file": cur.get("file", "") if file is None else str(file)}
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", ("mask:" + coll, json.dumps({"on": bool(on), "words": words}, ensure_ascii=False)))
+            self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)", ("mask:" + coll, json.dumps(d, ensure_ascii=False)))
 
     # ---- 書き出し ----
     def export(self, coll, scope, fmt="ai", size="16000", mask=None, clip="800", split=True, order="date"):
@@ -211,7 +267,10 @@ class Themes:
         split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、対象の設定）。
         {"text"（先頭のパート）, "parts": [文…], "report": {...}, "omitted": 入らなかった数, "count": 入れた数} を返す。"""
         mask = mask if mask is not None else self.get_mask(coll)
-        masker = _Masker(mask.get("on"), mask.get("words") or [])
+        words = mask.get("words") or []
+        if mask.get("on") and mask.get("file"):
+            words = read_words(mask["file"]) + [tuple(w) for w in words]          # 読めないときは ValueError（伏せないまま書き出さない）。以前に入力した語も、消すまでは使う
+        masker = _Masker(mask.get("on"), words)
         themes = self._scoped(coll, scope)
         cap = SIZES.get(str(size), 16000) if fmt == "ai" else None
         mode = str(clip) if fmt == "ai" else "draft"

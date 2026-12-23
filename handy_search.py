@@ -130,8 +130,8 @@ class Api:
         return {"ok": True, "name": name}
 
     def wipe_themes(self, coll):
-        """この対象の選定リスト（テーマと抜粋）を、すべて消す（索引・ファイルは、そのまま）。"""
-        self.th.drop_coll(str(coll))
+        """この対象の、テーマをすべて消す（索引・ファイル・伏せ字の設定は、そのまま）。"""
+        self.th.drop_themes(str(coll))
         applog.log("選定リストをすべて消しました: %s" % coll)
         return {"ok": True}
 
@@ -461,14 +461,86 @@ class Api:
         self.th.delete_theme(int(theme_id))
         return {}
 
+    def theme_delete_category(self, coll, category):
+        return {"n": self.th.delete_category(str(coll), str(category))}
+
+    def theme_rename_category(self, coll, old, new):
+        try:
+            self.th.rename_category(str(coll), str(old), str(new))
+        except ValueError as e:
+            return {"error": str(e)}
+        return {}
+
+    # ---- 伏せ字の語のファイル（アプリは場所だけを覚え、書き出すたびに読む） ----
+    def mask_info(self, coll):
+        m = self.th.get_mask(str(coll))
+        info = {"on": m["on"], "file": m.get("file", ""), "count": 0, "error": "", "legacy": len(m["words"])}
+        if info["file"]:
+            try:
+                info["count"] = len(hs_theme.read_words(info["file"]))
+            except ValueError as e:
+                info["error"] = str(e)
+        return info
+
+    def mask_set(self, coll, on):
+        self.th.set_mask(str(coll), bool(on))
+        return self.mask_info(coll)
+
+    def mask_pick(self, coll):
+        import webview
+        r = self._window.create_file_dialog(webview.OPEN_DIALOG, file_types=("テキスト・Markdown (*.txt;*.md)", "すべてのファイル (*.*)"))
+        if r:
+            try:
+                hs_theme.read_words(r[0])
+            except ValueError as e:
+                return dict(self.mask_info(coll), error=str(e))
+            self.th.set_mask(str(coll), True, file=r[0])
+        return self.mask_info(coll)
+
+    def mask_new(self, coll):
+        """書き方の例（以前の版で入力した語があれば、その語）を入れたファイルを作る。保存できたら、アプリに残っていた語は消す。"""
+        path = dialogs.pick_save(None, "伏せる語.md", "md")
+        if not path:
+            return self.mask_info(coll)
+        old = self.th.get_mask(str(coll))["words"]
+        lines = ["# 伏せる語=代わりの言葉（1 行に 1 つ。# の行は無視します）"]
+        lines += ["%s=%s" % (a, b) for a, b in old] if old else ["# 山田太郎=Aさん", "# ○○マンション=当マンション"]
+        try:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write("\n".join(lines) + "\n")
+        except OSError as e:
+            return dict(self.mask_info(coll), error="保存できませんでした: %s" % e)
+        self.th.set_mask(str(coll), True, words=[], file=path)
+        return self.mask_info(coll)
+
+    def mask_open(self, coll):
+        path = self.th.get_mask(str(coll)).get("file", "")
+        if not path or not os.path.isfile(path):
+            return {"error": "伏せる語のファイルがありません。"}
+        if path.lower().endswith((".md", ".markdown")):
+            return self._launch("editor_path", "MarkdownEditor.exe", path, None, None)
+        os.startfile(path)
+        return {"ok": True}
+
+    def mask_remove_file(self, coll):
+        """ファイルの指定を外す（ファイルは消さない）。"""
+        self.th.set_mask(str(coll), self.th.get_mask(str(coll))["on"], file="")
+        return self.mask_info(coll)
+
+    def mask_forget(self, coll):
+        """以前の版で画面に入力してアプリに残っている語を、消す。"""
+        self.th.set_mask(str(coll), self.th.get_mask(str(coll))["on"], words=[])
+        return self.mask_info(coll)
+
     def theme_export(self, coll, scope, fmt, size, mask, clip="800", split=True, order="date"):
-        """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この対象の設定として覚える。"""
+        """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。伏せるかどうかは、この対象の設定として覚える。"""
         scope = scope if isinstance(scope, dict) else {}
         mask = mask if isinstance(mask, dict) else {}
-        words = [(w[0], w[1]) for w in (mask.get("words") or []) if isinstance(w, (list, tuple)) and len(w) == 2]
-        self.th.set_mask(coll, bool(mask.get("on")), words)
+        self.th.set_mask(coll, bool(mask.get("on")))
         try:
             return self.th.export(coll, scope, "draft" if fmt == "draft" else "ai", str(size or "16000"), self.th.get_mask(coll), str(clip or "800"), bool(split), order if order in ("date", "name", "added") else "date")
+        except ValueError as e:
+            return {"error": str(e)}
         except Exception as e:
             applog.log("書き出しに失敗: %s: %s" % (type(e).__name__, e))
             return {"error": "書き出せませんでした（%s: %s）" % (type(e).__name__, e)}

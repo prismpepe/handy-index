@@ -102,7 +102,11 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
 .coll .row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
 progress { flex: 1; }
 [hidden] { display: none !important; }
-.catExp { font-size: 11.5px; padding: 0 6px; margin-left: 8px; font-weight: 400; }
+.more { visibility: hidden; border: 0; background: transparent; color: var(--muted); padding: 0 6px; margin-left: 6px; font-weight: 700; cursor: pointer; }
+.throw:hover .more, .throw.sel .more, summary:hover .more { visibility: visible; }
+#ctx { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.2); padding: 4px; }
+#ctx button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 5px 14px; white-space: nowrap; }
+#ctx button:hover { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
 </style>
 </head>
 <body>
@@ -154,12 +158,13 @@ progress { flex: 1; }
 <div id="paneTheme" hidden>
   <div id="thLeft">
     <div class="thbar"><label>対象 <select id="thCollSel"></select></label></div>
-    <div class="thbar"><input type="text" id="thFilter" placeholder="テーマを絞り込む" style="flex:1"><button id="thWipe" title="この対象の選定リスト（テーマと、入れた項目）を、すべて消します。索引・ファイルは、そのままです">選定リストを全部消す</button></div>
+    <div class="thbar"><input type="text" id="thFilter" placeholder="テーマを絞り込む" style="flex:1"></div>
     <div id="thTree"></div>
+    <div style="text-align:right;padding:4px 8px"><button id="thMore" title="テーマ全体の操作（右クリックでも開けます）">⋯</button></div>
+    <div id="ctx" hidden></div>
   </div>
   <div id="thMid">
-    <div id="thHead"><b id="thTitle">テーマを選んでください</b> <span id="thCnt" class="src"></span>
-      <span id="thOps" hidden><button id="thRen">名前・カテゴリー</button><button id="thDel">テーマを消す</button></span></div>
+    <div id="thHead"><b id="thTitle">テーマを選んでください</b> <span id="thCnt" class="src"></span></div>
     <div class="thbar" id="thClipBar" hidden>
       <input type="text" id="thClipFilter" placeholder="この中を絞り込む" size="16">
       <select id="thSort"><option value="date">日付順</option><option value="name">文書名（ファイル名）順</option><option value="added">追加した順</option></select>
@@ -180,9 +185,10 @@ progress { flex: 1; }
     <div class="row" style="margin:6px 0"><label id="exSizeBox">1 つの文書の上限 <select id="exSize"><option value="4000">4,000 文字</option><option value="8000">8,000</option><option value="16000" selected>16,000</option><option value="32000">32,000</option><option value="64000">64,000</option><option value="none">なし</option></select></label></div>
     <div class="row" style="margin:6px 0"><label title="1 つのテーマの中の並びです。ファイルの更新日時が、文書を出した順とは限らないときは、「文書名（ファイル名）順」にします（数字は、数の大きさで比べます）">並び <select id="exOrder"><option value="date">日付順</option><option value="name">文書名（ファイル名）順</option><option value="added">追加した順</option></select></label></div>
     <div class="row" style="margin:6px 0"><label id="exSplitBox" title="上限に入りきらないとき、捨てずに、「パート 1 / 3」のように分けて出します"><input type="checkbox" id="exSplit" checked> 入りきらないときは、分けて出す</label></div>
-    <div class="row" style="margin:6px 0"><label title="メールアドレス・電話番号・郵便番号・長い ID の URL・メールの差出人と宛先を伏せます。名前は、下に登録した語だけを置き換えます。この対象の設定として覚えます"><input type="checkbox" id="exMask"> 個人情報を伏せる</label></div>
-    <div id="exWordsBox" hidden><div class="src">伏せたい語を、1 行に 1 つ、「語=代わりの言葉」で（例: 山田太郎=Aさん）。名前は、ここに登録したものだけを置き換えます。</div>
-      <textarea id="exWords" rows="3" style="width:100%"></textarea></div>
+    <div class="row" style="margin:6px 0"><label title="メールアドレス・電話番号・郵便番号・長い ID の URL・メールの差出人と宛先を伏せます。名前は、指定したファイルに書いた語だけを置き換えます。この対象の設定として覚えます"><input type="checkbox" id="exMask"> 個人情報を伏せる</label></div>
+    <div id="exWordsBox" hidden><div class="src">メールアドレス・電話番号などは自動で伏せます。名前などは、「語=代わりの言葉」を 1 行に 1 つ書いたファイル（.txt / .md）で指定します。アプリはファイルの場所だけを覚え、書き出すたびに読みます。</div>
+      <div class="row" style="margin:4px 0"><span id="maskFile" class="roots"></span></div>
+      <div class="row"><button id="maskPick">選ぶ...</button><button id="maskNew">新しく作る</button><button id="maskOpen" hidden>開いて編集</button><button id="maskOff" hidden>指定を外す</button><button id="maskForget" hidden>残っている語を消す</button></div></div>
     <div class="row" style="margin:8px 0"><button class="primary" id="exGo">書き出す</button><span id="exMsg" class="roots"></span></div>
     <div id="exReport" class="note" hidden></div>
     <div class="row" id="exBtns" hidden style="margin:6px 0"><label id="exPartBox" hidden>パート <select id="exPartSel"></select></label><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button><button id="exClear" title="下の目録の表示を消します（選定リストは、そのままです）">表示を消す</button></div>
@@ -508,19 +514,19 @@ async function renderThemes(selId) {
   const byCat = {}; thData.themes.filter(t => !f || thLabel(t).toLowerCase().includes(f)).forEach(t => (byCat[t.category] = byCat[t.category] || []).push(t));
   const cats = Object.keys(byCat).sort();
   $('thTree').innerHTML = !thData.themes.length ? '<div class="src" style="padding:10px">まだ、テーマがありません。「検索」の結果から「選定リストに入れる」で作れます。</div>' :
-    cats.map(cat => `<details class="cat" open><summary>${cat ? esc(cat) : '（カテゴリーなし）'} <span class="src">${byCat[cat].length}</span>${cat ? ` <button class="catExp" data-cat="${esc(cat)}" title="このカテゴリーのテーマをまとめて、1 つの文書目録に書き出します（右の形式などの設定で）">目録を書き出す</button>` : ''}</summary>` +
-      byCat[cat].map(t => `<div class="throw${t.id === curTheme ? ' sel' : ''}" data-id="${t.id}">${esc(t.name)} <span class="src">${t.clips.length}</span></div>`).join('') + '</details>').join('');
+    cats.map(cat => `<details class="cat" open><summary data-cat="${esc(cat)}">${cat ? esc(cat) : '（カテゴリーなし）'} <span class="src">${byCat[cat].length}</span><button class="more" title="このカテゴリーの操作（右クリックでも開けます）">⋯</button></summary>` +
+      byCat[cat].map(t => `<div class="throw${t.id === curTheme ? ' sel' : ''}" data-id="${t.id}">${esc(t.name)} <span class="src">${t.clips.length}</span><button class="more" title="このテーマの操作（右クリックでも開けます）">⋯</button></div>`).join('') + '</details>').join('');
   $('catList').innerHTML = [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="${esc(c)}">`).join('');
   $('thTo').innerHTML = thData.themes.filter(t => t.id !== curTheme).map(t => `<option value="${t.id}">${esc(thLabel(t))}</option>`).join('') + '<option value="new">新しいテーマ...</option>';
   $('exScope').innerHTML = thData.themes.map(t => `<option value="t:${t.id}"${t.id === curTheme ? ' selected' : ''}>テーマ: ${esc(thLabel(t))}</option>`).join('')
     + [...new Set(thData.themes.map(t => t.category).filter(Boolean))].map(c => `<option value="c:${esc(c)}">カテゴリー: ${esc(c)} のすべて</option>`).join('') + '<option value="all">この対象のすべて</option>';
-  $('exMask').checked = thData.mask.on; $('exWords').value = (thData.mask.words || []).map(w => w[0] + '=' + w[1]).join('\n'); $('exWordsBox').hidden = !thData.mask.on;
+  showMask(await api.mask_info($('fColl').value));
   renderClips();
 }
 const nameOf = k => (k.rel || '').split(/[\\/]/).pop().replace(/\.[^.]*$/, '');                // 文書名（ファイル名。拡張子の前）
 function renderClips() {
   const t = thData.themes.find(t => t.id === curTheme);
-  $('thClipBar').hidden = $('thOps').hidden = !t;
+  $('thClipBar').hidden = !t;
   clipSel = new Set();
   if (!t) { $('thTitle').textContent = 'テーマを選んでください'; $('thCnt').textContent = ''; $('thClips').innerHTML = ''; $('thPrev').innerHTML = ''; return; }
   $('thRelink').hidden = $('thMissing').hidden = !t.clips.some(k => k.missing);
@@ -535,9 +541,7 @@ function renderClips() {
 }
 $('thFilter').oninput = () => renderThemes(curTheme);
 $('thClipFilter').oninput = renderClips; $('thSort').onchange = renderClips;
-$('thTree').addEventListener('click', e => { const r = e.target.closest('.throw'); if (r) renderThemes(+r.dataset.id); });
-$('thRen').onclick = async () => { const t = thData.themes.find(t => t.id === curTheme); const n = prompt('テーマの名前', t.name); if (n === null) return; const cat = prompt('カテゴリー（空にすると、なし）', t.category); if (cat === null) return; const r = await api.theme_rename(t.id, n, cat); if (r.error) alert(r.error); await renderThemes(t.id); };
-$('thDel').onclick = async () => { const t = thData.themes.find(t => t.id === curTheme); if (confirm(`テーマ「${t.name}」を消します（文書は消えません。集めた場所の一覧だけが消えます）。よろしいですか。`)) { await api.theme_delete(t.id); await renderThemes(0); } };
+$('thTree').addEventListener('click', e => { if (e.target.closest('.more')) return; const r = e.target.closest('.throw'); if (r) renderThemes(+r.dataset.id); });
 $('thClips').addEventListener('click', async e => {
   const cb = e.target.closest('.cpick');
   if (cb) { cb.checked ? clipSel.add(+cb.dataset.id) : clipSel.delete(+cb.dataset.id); $('thMsg').textContent = clipSel.size ? `${clipSel.size} か所を選んでいます` : ''; return; }
@@ -553,12 +557,74 @@ $('thClips').addEventListener('click', async e => {
   $('pvView').onclick = () => run(api.open_viewer, k.doc_id, k.line, ''); $('pvEdit').onclick = () => run(api.open_editor, k.doc_id, k.line, ''); $('pvOrig').onclick = () => run(api.open_original, k.doc_id);
 });
 $('thMissing').onclick = () => { clipSel.clear(); document.querySelectorAll('.clip').forEach(el => { const k = thData.themes.find(t => t.id === curTheme).clips.find(c => c.id === +el.dataset.id); const on = !!(k && k.missing); el.querySelector('.cpick').checked = on; if (on) clipSel.add(+el.dataset.id); }); $('thMsg').textContent = `見つからないもの ${clipSel.size} か所を選びました。「選んだものを取り除く」で消せます。`; };
-$('thWipe').onclick = async () => {
+// ---- テーマ・カテゴリーの操作（右クリック、または「⋯」）。消す操作は、必ず確認する ----
+function closeCtx() { $('ctx').hidden = true; }
+function openCtx(x, y, items) {
+  const m = $('ctx'); m.innerHTML = '';
+  for (const [label, run] of items) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { closeCtx(); run(); }; m.appendChild(b); }
+  m.hidden = false;
+  m.style.left = Math.max(0, Math.min(x, innerWidth - m.offsetWidth - 4)) + 'px'; m.style.top = Math.max(0, Math.min(y, innerHeight - m.offsetHeight - 4)) + 'px';
+}
+function exportScope(v) { $('exScope').value = v; $('exGo').click(); }
+async function renameTheme(t) {
+  const n = prompt('テーマの名前', t.name); if (n === null) return; const cat = prompt('カテゴリー（空にすると、なし）', t.category); if (cat === null) return;
+  const r = await api.theme_rename(t.id, n, cat); if (r.error) alert(r.error); await renderThemes(t.id);
+}
+async function deleteTheme(t) {
+  const lastOne = t.category && thData.themes.filter(x => x.category === t.category).length === 1;
+  if (!confirm(`テーマ「${t.name}」（${t.clips.length} か所）を消します。文書は消えません。${lastOne ? `\nカテゴリー「${t.category}」も、なくなります。` : ''}\nよろしいですか。`)) return;
+  await api.theme_delete(t.id); await renderThemes(curTheme === t.id ? 0 : curTheme);
+}
+async function renameCategory(cat) {
+  const n = prompt('カテゴリーの名前（空にすると、カテゴリーなし）', cat); if (n === null) return;
+  const r = await api.theme_rename_category($('fColl').value, cat, n); if (r.error) alert(r.error); await renderThemes(curTheme);
+}
+async function deleteCategory(cat) {
+  const ts = thData.themes.filter(t => t.category === cat), n = ts.reduce((a, t) => a + t.clips.length, 0);
+  if (!confirm(`${cat ? `カテゴリー「${cat}」` : 'カテゴリーなし'}のテーマ ${ts.length} 個（${n} か所）を、すべて消します。文書は消えません。\nよろしいですか。`)) return;
+  await api.theme_delete_category($('fColl').value, cat); await renderThemes(0);
+}
+async function wipeThemes() {
   const coll = $('fColl').value, s = await api.collection_themes(coll);
-  if (!s.themes) { $('thMsg').textContent = 'この対象に、選定リストはありません。'; return; }
-  if (!confirm(`「${coll}」の「選定リスト」（テーマ ${s.themes} 個・${s.clips} か所）を、すべて消します。索引・ファイルは、そのままです。\n\nよろしいですか。`)) return;
-  await api.wipe_themes(coll); curTheme = null; await renderThemes(); $('thMsg').textContent = '選定リストを、すべて消しました。';
-};
+  if (!s.themes) { alert('この対象に、テーマはありません。'); return; }
+  if (!confirm(`「${coll}」のテーマ ${s.themes} 個（${s.clips} か所）を、すべて消します。カテゴリーもなくなります。\n索引・ファイル・伏せ字の設定は、そのままです。\nよろしいですか。`)) return;
+  await api.wipe_themes(coll); curTheme = 0; await renderThemes(0);
+}
+function menuFor(target, x, y) {
+  const row = target.closest('.throw'), sum = target.closest('summary');
+  if (row) {
+    const t = thData.themes.find(t => t.id === +row.dataset.id);
+    openCtx(x, y, [['目録を書き出す', () => exportScope('t:' + t.id)], ['名前・カテゴリーを変える', () => renameTheme(t)], ['このテーマを消す', () => deleteTheme(t)]]);
+  } else if (sum) {
+    const cat = sum.dataset.cat, items = [];
+    if (cat) items.push(['目録を書き出す', () => exportScope('c:' + cat)], ['カテゴリー名を変える', () => renameCategory(cat)]);
+    items.push([cat ? 'このカテゴリーを消す' : 'カテゴリーなしのテーマを消す', () => deleteCategory(cat)]);
+    openCtx(x, y, items);
+  } else openCtx(x, y, [['すべてのテーマを消す', wipeThemes]]);
+}
+$('thTree').addEventListener('click', e => {
+  const b = e.target.closest('.more'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();                        // 見出しの開閉はしない
+  const r = b.getBoundingClientRect(); menuFor(b, r.left, r.bottom);
+});
+$('thLeft').addEventListener('contextmenu', e => { if (e.target.closest('input, select')) return; e.preventDefault(); menuFor(e.target, e.clientX, e.clientY); });
+$('thMore').onclick = e => { e.stopPropagation(); const r = $('thMore').getBoundingClientRect(); openCtx(r.left, r.bottom, [['すべてのテーマを消す', wipeThemes]]); };
+document.addEventListener('mousedown', e => { if (!e.target.closest('#ctx')) closeCtx(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCtx(); });
+window.addEventListener('blur', closeCtx);
+// ---- 伏せる語のファイル ----
+function showMask(m) {
+  $('exMask').checked = m.on; $('exWordsBox').hidden = !(m.on || m.legacy);
+  $('maskFile').textContent = m.error ? m.error : m.file ? `${m.file}（${m.count} 語）` + (m.legacy ? `。以前の版で入力した ${m.legacy} 語も、消すまで使います。` : '') : m.legacy ? `以前の版で入力した ${m.legacy} 語が、アプリに残っています。「新しく作る」で、ファイルに移してください。` : 'ファイルは指定していません（名前は伏せません）。';
+  $('maskOpen').hidden = $('maskOff').hidden = !m.file;
+  $('maskForget').hidden = !(m.legacy && m.file);
+}
+const maskAct = fn => async () => { clearExport(); showMask(await fn($('fColl').value)); };
+$('maskPick').onclick = maskAct(c => api.mask_pick(c));
+$('maskNew').onclick = maskAct(c => api.mask_new(c));
+$('maskOff').onclick = maskAct(async c => { if (!confirm('伏せる語のファイルの指定を外します（ファイルは消えません）。よろしいですか。')) return api.mask_info(c); return api.mask_remove_file(c); });
+$('maskForget').onclick = maskAct(async c => { if (!confirm('アプリに残っている、以前に入力した語を消します。よろしいですか。')) return api.mask_info(c); return api.mask_forget(c); });
+$('maskOpen').onclick = async () => { const r = await api.mask_open($('fColl').value); if (r && r.error) alert(r.error); };
 $('thRelink').onclick = async () => {
   if (!confirm('索引に見つからない文書の項目を、名前が同じ文書（かっこの中の更新日と、終わりの「 - サイト名」は無視）が 1 つだけあれば、そちらへ付け替えます。\n決められないもの（同じ名前が複数・見つからない）は、そのまま残します。よろしいですか。')) return;
   const r = await api.theme_relink($('fColl').value);
@@ -568,11 +634,6 @@ $('thRelink').onclick = async () => {
 $('thAll').onclick = () => { document.querySelectorAll('.cpick').forEach(c => { c.checked = true; clipSel.add(+c.dataset.id); }); $('thMsg').textContent = `${clipSel.size} か所を選んでいます`; };
 $('thNone').onclick = () => { document.querySelectorAll('.cpick').forEach(c => c.checked = false); clipSel.clear(); $('thMsg').textContent = ''; };
 $('thRm').onclick = async () => { if (!clipSel.size) { $('thMsg').textContent = '取り除くものを選んでください。'; return; } if (!confirm(`選んだ ${clipSel.size} か所を、このテーマから取り除きます（文書は消えません）。よろしいですか。`)) return; await api.theme_remove_clips([...clipSel]); await renderThemes(curTheme); };
-$('thTree').addEventListener('click', e => {
-  const b = e.target.closest('.catExp'); if (!b) return;
-  e.preventDefault();                                      // 見出しの開閉はしない
-  $('exScope').value = 'c:' + b.dataset.cat; $('exGo').click();
-});
 const moveOrCopy = copy => async () => { if (!clipSel.size) { $('thMsg').textContent = '選んでください。'; return; } let to = $('thTo').value; if (to === 'new') { const nm = prompt('新しいテーマの名前'); if (!nm || !nm.trim()) return; const cur = thData.themes.find(t => t.id === curTheme); const cat = prompt('カテゴリー（空にすると、なし）', cur ? cur.category : ''); if (cat === null) return; const c = await api.theme_create($('fColl').value, nm, cat); if (c.error) { $('thMsg').textContent = c.error; return; } to = c.theme_id; } const r = await api.theme_move([...clipSel], +to, copy); await renderThemes(curTheme); $('thMsg').textContent = r.note; };
 $('thMove').onclick = moveOrCopy(false); $('thCopy').onclick = moveOrCopy(true);
 // ---- 検索結果からの追加（入力で絞り込む） ----
@@ -598,17 +659,16 @@ $('addOpen').onclick = async () => { $('dlgAdd').close(); const t = thData.theme
 // ---- 書き出し ----
 function clearExport() { exParts = []; $('exText').value = ''; ['exText', 'exBtns', 'exReport'].forEach(i => $(i).hidden = true); $('exMsg').textContent = ''; }
 $('exClear').onclick = clearExport;
-['exScope', 'exFmt', 'exClip', 'exSize', 'exOrder', 'exSplit', 'exMask', 'exWords'].forEach(i => $(i).addEventListener('change', clearExport));      // 設定を変えたら、古い目録は消す
-$('exMask').onchange = () => { $('exWordsBox').hidden = !$('exMask').checked; };
+['exScope', 'exFmt', 'exClip', 'exSize', 'exOrder', 'exSplit', 'exMask'].forEach(i => $(i).addEventListener('change', clearExport));      // 設定を変えたら、古い目録は消す
+$('exMask').onchange = async () => showMask(await api.mask_set($('fColl').value, $('exMask').checked));
 $('exFmt').onchange = () => { ['exSizeBox', 'exClipBox', 'exSplitBox'].forEach(i => $(i).hidden = $('exFmt').value !== 'ai'); };
 $('exGo').onclick = async () => {
   const v = $('exScope').value, scope = v.startsWith('t:') ? { theme: +v.slice(2) } : v.startsWith('c:') ? { category: v.slice(2) } : { coll: true };
   if (!thData.themes.length) { $('exMsg').textContent = '書き出すテーマがありません。'; return; }
-  const words = $('exWords').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
   const label = $('exScope').options[$('exScope').selectedIndex].textContent;
   clearExport(); $('exMsg').textContent = '書き出しています...';
   let r;
-  try { r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked, $('exOrder').value); }
+  try { r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked }, $('exClip').value, $('exSplit').checked, $('exOrder').value); }
   catch (e) { $('exMsg').textContent = '書き出せませんでした: ' + (e && e.message || e); return; }
   if (r.error) { $('exMsg').textContent = r.error; return; }
   exParts = r.parts && r.parts.length ? r.parts : [r.text];

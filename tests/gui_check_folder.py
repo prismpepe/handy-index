@@ -123,8 +123,8 @@ def run():
         # 選定リストを全部消す
         api.th.add_clip('管理組合', '全部消す', '', '第1回理事会議事録.txt.md', 1, '第1回')
         js("renderThemes()"); time.sleep(0.6)
-        js("window.confirm = () => true; document.getElementById('thWipe').click()"); time.sleep(1.0)
-        check('「選定リストを全部消す」で、この対象の選定リストが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
+        js("window.confirm = () => true; document.getElementById('thMore').click(); document.querySelector('#ctx button').click()"); time.sleep(1.0)
+        check('「すべてのテーマを消す」で、この対象の選定リストが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
         api.th.add_clip('管理組合', '再び', '', '第1回理事会議事録.txt.md', 1, '第1回')
         # 消して作り直す（索引と選定リストを消して、同じ場所から作り直す）
         js("document.querySelector('#tabColl').click()"); time.sleep(0.6)
