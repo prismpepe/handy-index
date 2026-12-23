@@ -344,7 +344,7 @@ class Index:
     _RE_EXT = re.compile(r"\.(pdf|docx?|xlsx?|xlsm|pptx?|txt|html?|mhtml?|csv|json|eml|msg)\s*$", re.I)
 
     @classmethod
-    def series_key(cls, title, loose=True):
+    def series_key(cls, title, loose=True, short=False):
         """題から、年月・連番・版の数字を除いたもの（同じ名前の系列かを見る鍵）。短すぎるものは、空（まとめない）。
         loose は、記号と空白の違いも無視する（先に取り除くので、区切りの書き方が違っても、同じ鍵になる）。"""
         title = cls._RE_EXT.sub("", hs_text.normalize(title or ""))
@@ -352,7 +352,7 @@ class Index:
         for rx in cls._RE_SERIES:
             t = rx.sub("" if loose else " ", t)
         t = re.sub(r"[\s_\-・.,、。:：()（）\[\]【】]+", "", t)
-        return t if len(t) >= 3 else ""
+        return t if len(t) >= 3 or short else ""
 
     def _series(self, results, loose=True):
         """メール以外の文書を、同じ名前の系列（題から年月・連番・版を除いたものが同じ。種類と文書の集まりも同じ）ごとに 1 件にまとめる。
@@ -375,9 +375,9 @@ class Index:
         self.last_series = len(gone)
         return gone
 
-    @staticmethod
-    def _fold_quotes(results):
-        """メールの引用の重複と、メール以外の文書の版違い（一致した行が同じ）の重複をまとめる。引用のほうは下の説明のとおり。版違いは、いちばん新しい版を代表にして、ほかを「same_in」に入れる。
+    @classmethod
+    def _fold_quotes(cls, results):
+        """メールの引用の重複と、メール以外の文書の版違い（名前と、一致した行が同じ）の重複をまとめる。引用のほうは下の説明のとおり。版違いは、いちばん新しい版を代表にして、ほかを「same_in」に入れる。
         メールの引用の重複をまとめる。一致した行が「> 」の引用で、同じ行が別のメールにもあるとき、引用のほうは、代表（引用でない元のメール。
         無ければいちばん古いメール）の「quoted_in」に入れ、一覧からは外す（文書は消さない。画面で、開いて見られる）。"""
         groups = {}
@@ -398,7 +398,8 @@ class Index:
         for d in results:
             vk = d["key"] or ("h:" + d["hkey"] if d.get("hkey") else "")
             if id(d) not in folded and vk and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール":
-                vgroups.setdefault(vk, []).append(d)
+                # 版違いと言えるのは、名前（番号・日付を除く）も同じもの。どの文書にもある行（分類のリンクなど）で、別の文書をまとめない
+                vgroups.setdefault((vk, cls.series_key(d["title"], short=True) or d["title"]), []).append(d)
         for ds in vgroups.values():
             if len(ds) < 2:
                 continue

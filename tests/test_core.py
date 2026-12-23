@@ -595,3 +595,24 @@ def test_相対パスの原本リンクの行も_索引に入れない():
     import hs_doc
     t = "# 題\n\n原本: [請求 書.pdf](<../原本/請求 書.pdf>)\n本文\n"
     assert "原本" not in hs_doc.strip_comments(t) and hs_doc.strip_comments(t).count("\n") == t.count("\n")
+
+
+def test_どの文書にもある行だけが同じでも_名前が違えば版違いにしない(tmp_path):
+    boiler = "分類は [戦史](https://example.com/category/a) [映画](https://example.com/category/b) です。"
+    idx, _ = _版(tmp_path, {"映画の話.md": "# 映画の話\n\n%s\n" % boiler, "戦車の話.md": "# 戦車の話\n\n%s\n" % boiler})
+    assert len(idx.search("戦史", coll="c", fold=True)) == 2
+
+
+def test_まとめて足すと_下にたたんだ版も入り_代表を外すと入らない(tmp_path):
+    import types
+    import handy_search
+    import hs_theme
+    idx, _ = _版(tmp_path, {"説明 v1.md": "# 説明\n\n%s\n" % SAME, "説明 v2.md": "# 説明\n\n%s\n" % SAME, "別記.md": "# 別記\n\nダークモードの色の話です。\n"})
+    th = hs_theme.Themes(idx)
+    run = lambda p, limit, off: idx.search("ダークモード", coll="c", limit=limit, offset=off, fold=True)
+    api = types.SimpleNamespace(th=th, _run_search=run)
+    handy_search.Api.theme_add_search(api, "c", "全部", "", {"q": "ダークモード"})
+    assert th.summary("c")["clips"] == 3
+    rep = next(d for d in run({}, 100, 0) if d.get("same_in"))
+    handy_search.Api.theme_add_search(api, "c", "外す", "", {"q": "ダークモード"}, excluded=[rep["doc_id"]])
+    assert [len(t["clips"]) for t in th.themes("c") if t["name"] == "外す"] == [1]

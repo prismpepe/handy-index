@@ -317,7 +317,8 @@ class Api:
 
     def theme_add_search(self, coll, theme, category, params, excluded=None, with_thread=True):
         """いまの検索の結果すべて（画面に出ていない分も）を、テーマに足す。外したもの（excluded: 文書の id）は除く。
-        やり取りでまとめた代表の下のメール（with_thread）も、足す。引用の重複でたたんだメールは、足さない（同じ文なので）。"""
+        代表の下にたたんだ文書（やり取り・系列・版違い。with_thread）も、足す。代表を外したら、下の文書も足さない。
+        引用の重複でたたんだメールは、足さない（同じ文なので）。"""
         p = dict(params) if isinstance(params, dict) else {}
         p["coll"] = coll
         try:
@@ -327,7 +328,9 @@ class Api:
         ex = {int(x) for x in (excluded or [])}
         rows, seen = [], set()
         for d in results:
-            for x in [d] + ((d.get("thread") or []) + (d.get("series") or []) if with_thread else []):
+            if d["doc_id"] in ex:
+                continue
+            for x in [d] + ((d.get("thread") or []) + (d.get("series") or []) + (d.get("same_in") or []) if with_thread else []):
                 if x["doc_id"] in ex or x["doc_id"] in seen:
                     continue
                 seen.add(x["doc_id"])
