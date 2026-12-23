@@ -52,6 +52,7 @@ def run():
         check('ふつうは、平らに並ぶ（木にならない）', js("document.querySelectorAll('.fnode').length"), 0)
         check('「場所」の絞り込みが出る', js("!document.getElementById('placeBox').hidden && [...document.querySelectorAll('#fPlace option')].some(o => o.textContent === '管理組合 › 明細')"), True)
         check('文書が 4 件', js("document.querySelectorAll('.item').length"), 4)
+        check('記号・空白の違いを無視するチェックがあり、既定でオン', js("document.getElementById('fLoose').checked"), True)
         js("document.getElementById('fThread').checked = true; document.getElementById('q').value='残高'; document.getElementById('btnGo').click()"); time.sleep(1.5)
         check('月違いの明細書が、系列として、1 件にまとまる', js("document.querySelectorAll('.item').length"), 1)
         check('代表は、いちばん新しい月', js("document.querySelector('.item .t').textContent.includes('12月')"), True)

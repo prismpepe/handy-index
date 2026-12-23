@@ -207,7 +207,7 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, place=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False):
+               unsearchable_only=False, folder=None, place=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False, loose=True):
         """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
         rx = None
         if regex and query.strip():
@@ -292,7 +292,7 @@ class Index:
         self.last_threaded = 0
         self.last_series = 0
         if thread:
-            results = self._thread(results)
+            results = self._thread(results, loose)
         self.last_total = len(results)
         self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
         self.last_versions = sum(len(d.get("same_in", ())) for d in results)
@@ -312,7 +312,7 @@ class Index:
     _RE_PREFIX = re.compile(r"^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*|(re|fw|fwd)\s+)+", re.I)
     THREAD_GAP_DAYS = 90
 
-    def _thread(self, results):
+    def _thread(self, results, loose=True):
         """メールを、やり取り（件名から Re:・Fwd: を除いたものが同じ。日付が 90 日以上離れたら別）ごとに 1 件にまとめる。
         代表は、いちばん強く一致したメール（強さが同じなら、古いほう）。ほかは「thread」に、日付順に入れる（消さない）。"""
         from datetime import datetime
@@ -320,7 +320,8 @@ class Index:
         for d in results:
             if d["kind"] != "メール" or d["is_att_hint"] or not d["title"]:
                 continue
-            k = re.sub(r"\s+", "", self._RE_PREFIX.sub("", d["title"])).lower()
+            subject = self._RE_PREFIX.sub("", d["title"])
+            k = hs_text.loose(subject) if loose else re.sub(r"\s+", "", subject).lower()
             if k:
                 groups.setdefault(k, []).append(d)
 
@@ -348,7 +349,7 @@ class Index:
                 rep["thread"] = [d for d in ch if d is not rep]
                 gone.update(id(d) for d in rep["thread"])
         self.last_threaded = len(gone)
-        gone |= self._series(results)
+        gone |= self._series(results, loose)
         return [d for d in results if id(d) not in gone]
 
     _RE_SERIES = [re.compile(p) for p in (
@@ -358,22 +359,23 @@ class Index:
         r"\d+\s*[年月日号回]", r"\d+")]
 
     @classmethod
-    def series_key(cls, title):
-        """題から、年月・連番・版の数字を除いたもの（同じ名前の系列かを見る鍵）。短すぎるものは、空（まとめない）。"""
-        t = hs_text.normalize(title or "")
+    def series_key(cls, title, loose=True):
+        """題から、年月・連番・版の数字を除いたもの（同じ名前の系列かを見る鍵）。短すぎるものは、空（まとめない）。
+        loose は、記号と空白の違いも無視する（先に取り除くので、区切りの書き方が違っても、同じ鍵になる）。"""
+        t = hs_text.loose(title) if loose else hs_text.normalize(title or "")
         for rx in cls._RE_SERIES:
-            t = rx.sub(" ", t)
+            t = rx.sub("" if loose else " ", t)
         t = re.sub(r"[\s_\-・.,、。:：()（）\[\]【】]+", "", t)
         return t if len(t) >= 3 else ""
 
-    def _series(self, results):
+    def _series(self, results, loose=True):
         """メール以外の文書を、同じ名前の系列（題から年月・連番・版を除いたものが同じ。種類と文書の集まりも同じ）ごとに 1 件にまとめる。
         代表は、いちばん新しい文書。ほかは「series」に、新しい順に入れる（消さない）。"""
         groups = {}
         for d in results:
             if d["kind"] in ("メール", "フォルダー") or d["is_att_hint"]:
                 continue
-            k = self.series_key(d["title"])
+            k = self.series_key(d["title"], loose)
             if k:
                 groups.setdefault((d["coll"], d["kind"], k), []).append(d)
         gone = set()

@@ -123,6 +123,7 @@ progress { flex: 1; }
   <label><input type="checkbox" id="fUns"> 検索できない書類（文字が取れていないもの）</label>
   <label title="同じ内容を、1 件にまとめます（文書は消えません）。メールの引用（「>」の行）が、別のメールにもあるとき: 元のメールの下に「ほか N 通に引用」。メール以外の文書で、一致した行が同じ別の版があるとき: いちばん新しい版の下に「ほか N 版に同じ記述」"><input type="checkbox" id="fFold" checked> 内容でまとめる（引用・版違いの重複）</label>
   <label title="同じ件名（Re:・Fwd: を除く。日付が 90 日以上離れたものは別）のメールを、やり取りごとに 1 件にまとめます。メール以外の文書は、題から年月・連番・版の数字を除いた名前が同じもの（入出金明細書 2025年10月 / 11月 …）を、系列として、いちばん新しい文書の下にまとめます。ほかは、その下に開けます（消えません）"><input type="checkbox" id="fThread" checked> 件名・名前でまとめる（やり取り・系列）</label>
+  <label title="まとめるとき、全角・半角に加えて、記号（かっこ・スラッシュ・下線・ダッシュなど）と空白の有無も区別しません。外すと、記号の違う名前は、別のまとまりになることがあります"><input type="checkbox" id="fLoose" checked> 記号・空白の違いを無視してまとめる</label>
   <label title="フォルダーを変換した文書を、階層（フォルダーの木）で並べます。ふつうは、平らに並べて、同じ名前の系列をまとめます"><input type="checkbox" id="fTree"> 階層で表示</label>
   <label>並び <select id="fOrder"><option value="relevance">関連の強い順</option><option value="newest">新しい順</option><option value="oldest">古い順</option></select></label>
 </div>
@@ -215,7 +216,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','
 function ready() { return new Promise(res => { const go = () => { api = window.pywebview.api; res(); }; if (window.pywebview && window.pywebview.api) go(); else window.addEventListener('pywebviewready', go); }); }
 function params() {
   return { q: $('q').value, coll: $('fColl').value, kinds: $('fKind').value ? [$('fKind').value] : [], place: $('fPlace').value, date_from: $('fFrom').value, date_to: $('fTo').value,
-           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, fold: $('fFold').checked, thread: $('fThread').checked, order: $('fOrder').value };
+           sender: $('fSender').value.trim(), main: $('fMain').checked, attach: $('fAtt').checked, unsearchable: $('fUns').checked, regex: $('fRe').checked, case: $('fRe').checked && $('fCase').checked, fold: $('fFold').checked, thread: $('fThread').checked, loose: $('fLoose').checked, order: $('fOrder').value };
 }
 async function loadPlaces() {                                // 「場所」の選択肢（フォルダー変換の文書があるときだけ出す）
   const ps = $('fColl').value ? await api.get_places($('fColl').value) : [], p0 = $('fPlace').value;
@@ -410,7 +411,7 @@ $('btnGo').onclick = doSearch;
 $('btnAll').onclick = () => { $('q').value = ''; doSearch(); };
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 $('fRe').addEventListener('change', () => { $('fCase').disabled = !$('fRe').checked; });
-['fColl', 'fKind', 'fPlace', 'fTree', 'fOrder', 'fRe', 'fCase', 'fFold', 'fThread', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
+['fColl', 'fKind', 'fPlace', 'fTree', 'fOrder', 'fRe', 'fCase', 'fFold', 'fThread', 'fLoose', 'fMain', 'fAtt', 'fUns', 'fFrom', 'fTo'].forEach(id => $(id).addEventListener('change', () => { if (last || id === 'fUns') doSearch(); }));
 // ---- 対象・索引 ----
 let curColl = '';
 async function renderColls() {

@@ -17,6 +17,11 @@ def normalize(text):
     return unicodedata.normalize("NFKC", text or "").lower()
 
 
+def loose(text):
+    """まとめるための鍵: 全角半角・大小に加えて、記号（かっこ・スラッシュ・下線・ダッシュなど）と空白の違いも無視する。文字と数字だけを残す。"""
+    return "".join(c for c in normalize(text) if unicodedata.category(c)[0] not in "PSZC")
+
+
 def _is_cjk(ch):
     return bool(_CJK.match(ch))
 

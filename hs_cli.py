@@ -35,6 +35,7 @@ def parser():
     p.add_argument("--case", action="store_true")
     p.add_argument("--no-fold", action="store_true")
     p.add_argument("--thread", action="store_true")
+    p.add_argument("--strict-names", action="store_true")
     p.add_argument("--attach", choices=["both", "main", "attach"], default="both")
     p.add_argument("--unsearchable", action="store_true")
     p.add_argument("--out")
@@ -85,7 +86,7 @@ def run(idx, a):
     try:
         results = idx.search(q, coll=coll, kinds=a.kind or None, date_from=a.date_from, date_to=a.date_to, sender=a.sender, place=a.place, scope=scope,
                              unsearchable_only=a.unsearchable, order=a.order, limit=max(1, a.limit), offset=max(0, a.offset), regex=a.regex,
-                             case=a.case, fold=not a.no_fold, thread=a.thread)
+                             case=a.case, fold=not a.no_fold, thread=a.thread, loose=not a.strict_names)
     except hs_query.QueryError as e:
         return {"error": str(e)}, 2
     words = [] if (a.regex or not q) else hs_query.parse(q)[1]
@@ -106,6 +107,7 @@ HELP = """Handy Index（コマンドライン）
   --sender 語        メールの差出人    --order relevance|newest|oldest
   --regex  --case    正規表現で探す / 大文字小文字を区別    --attach both|main|attach
   --no-fold          引用の重複を、まとめない      --thread   件名・名前で、やり取り・系列をまとめる
+  --strict-names     まとめるとき、記号の違いを区別する
   --unsearchable     文字が取れていない書類だけ
   --out ファイル     JSON を、ファイルに書く（なければ、標準出力）
 終了コード: 0 正常 / 1 対象・索引がない / 2 指定の誤り
