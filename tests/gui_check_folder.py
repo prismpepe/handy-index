@@ -94,16 +94,16 @@ def run():
         js("document.querySelector('.fnode[data-path=\"管理組合 › 通知\"] > .fhead .fpick').click()"); time.sleep(.3)
         js("document.querySelector('.item').click()"); time.sleep(0.8)
         check('「元の文書を開く」が使える（原本が、元の場所にある）', js("!document.getElementById('bOrig').disabled"), True)
-        # 抜粋リストに入れる → 書き出し
+        # 選定リストに入れる → 書き出し
         r = api.theme_add_search('管理組合', '議事録', '管理', {'q': '議事録', 'main': True, 'attach': True, 'fold': True})
-        check('抜粋リストに、文書 4 件が入る（目次は入らない）', r.get('added'), 4)
+        check('選定リストに、文書 4 件が入る（目次は入らない）', r.get('added'), 4)
         ex = api.theme_export('管理組合', {'coll': True}, 'ai', '16000', {'on': False, 'words': []}, '300', True)
         text = ex.get('text') or ''.join(ex.get('parts') or [])
         check('書き出しに、場所（階層）が入る', '場所: 管理組合 › 議事録 › 2025 › 10' in text, True)
         check('書き出しに、目次のフォルダーが、項目として入らない', ('種類: フォルダー' in text), False)
         check('日付は、原本の更新日（変換した日ではない）', '日付: ' + time.strftime('%Y-%m-%d') in text, True)   # 見本の原本も、今日作ったため、今日。実データでは原本の日付
         js("document.getElementById('tabTheme').click()"); time.sleep(1.0)
-        check('抜粋リストの画面に、テーマが出る', js("document.getElementById('tabTheme').textContent.includes('抜粋リスト')"), True)
+        check('選定リストの画面に、テーマが出る', js("document.getElementById('tabTheme').textContent.includes('選定リスト')"), True)
         js("document.querySelector('.throw').click()"); time.sleep(0.8)
         js("document.getElementById('thSort').value = 'name'; document.getElementById('thSort').dispatchEvent(new Event('change'))"); time.sleep(0.5)
         rels = js("[...document.querySelectorAll('#thClips .clip')].map(e => e.textContent)")
@@ -120,24 +120,24 @@ def run():
         js("[...document.querySelectorAll('.throw')].find(e => e.textContent.includes('古い名前')).click()"); time.sleep(0.8)
         js("document.getElementById('thMissing').click()"); time.sleep(0.4)
         check('「見つからないものを選ぶ」で、見つからない抜粋だけが選ばれる', js("[...document.querySelectorAll('.cpick')].filter(c => c.checked).length === 1 && document.getElementById('thMsg').textContent.includes('1 か所')"), True)
-        # 抜粋リストを全部消す
+        # 選定リストを全部消す
         api.th.add_clip('管理組合', '全部消す', '', '第1回理事会議事録.txt.md', 1, '第1回')
         js("renderThemes()"); time.sleep(0.6)
         js("window.confirm = () => true; document.getElementById('thWipe').click()"); time.sleep(1.0)
-        check('「抜粋リストを全部消す」で、この対象の抜粋リストが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
+        check('「選定リストを全部消す」で、この対象の選定リストが無くなる（索引は残る）', (api.th.summary('管理組合')['themes'], api.idx.stats('管理組合')['docs'] > 0), (0, True))
         api.th.add_clip('管理組合', '再び', '', '第1回理事会議事録.txt.md', 1, '第1回')
-        # 消して作り直す（索引と抜粋リストを消して、同じ場所から作り直す）
+        # 消して作り直す（索引と選定リストを消して、同じ場所から作り直す）
         js("document.querySelector('#tabColl').click()"); time.sleep(0.6)
         js("document.querySelector('[data-act=reset]').click()"); time.sleep(0.5)
         t0 = time.time()
         while time.time() - t0 < 30 and not (api.idx.stats('管理組合')['docs'] >= 22): time.sleep(0.5)
-        check('「消して作り直す」で、索引が作り直され、抜粋リストは空になる', (api.idx.stats('管理組合')['docs'], api.th.summary('管理組合')['themes']), (22, 0))
-        # 対象から外すとき、抜粋リストも消すかを聞く（OK なら消える）
+        check('「消して作り直す」で、索引が作り直され、選定リストは空になる', (api.idx.stats('管理組合')['docs'], api.th.summary('管理組合')['themes']), (22, 0))
+        # 対象から外すとき、選定リストも消すかを聞く（OK なら消える）
         api.th.add_clip('管理組合', '外す前', '', '第1回理事会議事録.txt.md', 1, '第1回')
         before = api.th.summary('管理組合')['themes']
         js("window.confirm = () => true; document.querySelector('#tabColl').click()"); time.sleep(0.8)
         js("document.querySelector('[data-act=del]').click()"); time.sleep(1.2)
-        check('対象を外し、抜粋リストも消すと、抜粋リストが無くなる', (before > 0, api.th.summary('管理組合')['themes']), (True, 0))
+        check('対象を外し、選定リストも消すと、選定リストが無くなる', (before > 0, api.th.summary('管理組合')['themes']), (True, 0))
         print('RESULT', sum(results), '/', len(results), flush=True)
     except Exception:
         import traceback; traceback.print_exc()

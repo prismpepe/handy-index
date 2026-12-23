@@ -130,13 +130,13 @@ class Api:
         return {"ok": True, "name": name}
 
     def wipe_themes(self, coll):
-        """この対象の抜粋リスト（テーマと抜粋）を、すべて消す（索引・ファイルは、そのまま）。"""
+        """この対象の選定リスト（テーマと抜粋）を、すべて消す（索引・ファイルは、そのまま）。"""
         self.th.drop_coll(str(coll))
-        applog.log("抜粋リストをすべて消しました: %s" % coll)
+        applog.log("選定リストをすべて消しました: %s" % coll)
         return {"ok": True}
 
     def reset_collection(self, name):
-        """この対象の索引と抜粋リストを、すべて消して、同じ場所から、索引を作り直す（ファイルは消えない）。"""
+        """この対象の索引と選定リストを、すべて消して、同じ場所から、索引を作り直す（ファイルは消えない）。"""
         name = str(name)
         roots = self.idx.collections().get(name)
         if roots is None:
@@ -146,11 +146,11 @@ class Api:
         self.idx.delete_collection(name)
         self.th.drop_coll(name)
         self.idx.set_collection(name, roots)
-        applog.log("索引と抜粋リストを消して、作り直します: %s" % name)
+        applog.log("索引と選定リストを消して、作り直します: %s" % name)
         return self.update_index(name)
 
     def reset_all(self):
-        """このアプリのデータ（すべての対象の索引と、すべての抜粋リスト）を消す。ファイルは消えない。設定（ウィンドウの位置など）は、残す。"""
+        """このアプリのデータ（すべての対象の索引と、すべての選定リスト）を消す。ファイルは消えない。設定（ウィンドウの位置など）は、残す。"""
         if self._upd.get("running"):
             return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
         for name in list(self.idx.collections()):
@@ -160,16 +160,16 @@ class Api:
         return {"ok": True}
 
     def collection_themes(self, name):
-        """この対象の、抜粋リストの規模（対象から外すとき、消える数を知らせるため）。"""
+        """この対象の、選定リストの規模（対象から外すとき、消える数を知らせるため）。"""
         return self.th.summary(str(name))
 
     def remove_collection(self, name, drop_themes=True):
-        """対象から外す。索引と、この対象の抜粋リスト（テーマと抜粋）を消す（ファイルは消えない）。抜粋リストは、文書の名前で覚えているので、
-        対象を外したあとに残すと、同じ名前で足し直したとき、行き先の無い抜粋が戻る。索引の作り直し（更新）では、抜粋リストは残る。"""
+        """対象から外す。索引と、この対象の選定リスト（テーマと抜粋）を消す（ファイルは消えない）。選定リストは、文書の名前で覚えているので、
+        対象を外したあとに残すと、同じ名前で足し直したとき、行き先の無い抜粋が戻る。索引の作り直し（更新）では、選定リストは残る。"""
         self.idx.delete_collection(str(name))
         if drop_themes:
             self.th.drop_coll(str(name))
-            applog.log("対象を外し、抜粋リストも消しました: %s" % name)
+            applog.log("対象を外し、選定リストも消しました: %s" % name)
         return {"ok": True}
 
     # ---- 索引の更新（別スレッド）----
@@ -403,7 +403,7 @@ class Api:
                 "images": self._images_of(d, text), "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
 
-    # ---- 抜粋リスト（用途 › カテゴリー › テーマ › 抜粋） ----
+    # ---- 選定リスト（対象 › カテゴリー › テーマ › 抜粋） ----
     @property
     def th(self):
         if getattr(self, "_th", None) is None or self._th.idx is not self.idx:
@@ -462,7 +462,7 @@ class Api:
         return {}
 
     def theme_export(self, coll, scope, fmt, size, mask, clip="800", split=True, order="date"):
-        """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この用途の設定として覚える。"""
+        """書き出す（画面に出すだけ。ファイルには、保存を押したときに書く）。mask は、この対象の設定として覚える。"""
         scope = scope if isinstance(scope, dict) else {}
         mask = mask if isinstance(mask, dict) else {}
         words = [(w[0], w[1]) for w in (mask.get("words") or []) if isinstance(w, (list, tuple)) and len(w) == 2]
@@ -475,7 +475,7 @@ class Api:
 
     def save_text(self, text, name):
         """書き出した文を、ファイルに保存する（名前を付けて保存の画面を出す）。"""
-        path = dialogs.pick_save(None, str(name or "抜粋リスト.md"), "md")
+        path = dialogs.pick_save(None, str(name or "文書目録.md"), "md")
         if not path:
             return {"cancel": True}
         with open(path, "w", encoding="utf-8", newline="\n") as f:

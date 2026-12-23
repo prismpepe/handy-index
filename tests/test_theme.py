@@ -1,4 +1,4 @@
-"""抜粋リスト（テーマ・抜粋・書き出し・伏せ字）の試験。"""
+"""選定リスト（テーマ・抜粋・書き出し・伏せ字）の試験。"""
 import os
 import sys
 
@@ -36,7 +36,7 @@ def test_テーマに抜粋を足す_同じ場所は重ならない_複数のテ
     assert [t["name"] for t in th.themes("c")] == ["ほか"]
 
 
-def test_索引を作り直しても_抜粋リストは残る_文書が消えたら_missing(tmp_path):
+def test_索引を作り直しても_選定リストは残る_文書が消えたら_missing(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -167,7 +167,7 @@ def test_書き出しは_Markdownの構造を守る_見出し_目次_平らな�
     for rel in ("a (1).md", "b.md"):
         th.add_clip("c", "t", "管理", rel, 1, words=["排水管"])
     t = th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []}, clip="800")["text"]
-    assert t.startswith("# 資料") and "## 目次\n\n1. [議案（2026-01-01）](#clip-1)\n2. [別件（2026-01-02）](#clip-2)\n" in t
+    assert t.startswith("# 文書目録") and "## 目次\n\n1. [議案（2026-01-01）](#clip-1)\n2. [別件（2026-01-02）](#clip-2)\n" in t
     assert "## 管理 › t（2 件）" in t and '### <a id="clip-1"></a>[1] 議案' in t and '### <a id="clip-2"></a>[2] 別件' in t            # 1 件ごとに、見出し
     assert "- - " not in t and "- ・" not in t and "- 1. " not in t and "- > " not in t           # 元の記号を、重ねない（入れ子にしない）
     assert "費用は 1.5 倍" in t                                                                   # 数字の小数点は、箇条書きの番号と、取り違えない
@@ -257,7 +257,7 @@ def test_名前が変わった文書の抜粋を_名前が同じ文書へ付け�
     assert hs_theme.stem_key("【話】補正 ( 2026-06-23 更新 ) - pepe’s blog.md") == hs_theme.stem_key("【話】補正.md")
 
 
-def test_抜粋リストの規模を数え_対象のまとめだけを消せる(tmp_path):
+def test_選定リストの規模を数え_対象のまとめだけを消せる(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -265,10 +265,10 @@ def test_抜粋リストの規模を数え_対象のまとめだけを消せる(
     assert th.summary("c") == {"themes": 2, "clips": 3}
     th.add_clip("d", "別", "", "x.md", 1)
     th.drop_coll("c")
-    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象の抜粋リストは、残る
+    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象の選定リストは、残る
 
 
-def test_対象を外すと_抜粋リストも消え_足し直しても_古い抜粋が戻らない(tmp_path):
+def test_対象を外すと_選定リストも消え_足し直しても_古い抜粋が戻らない(tmp_path):
     import handy_search
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)

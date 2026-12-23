@@ -1,4 +1,4 @@
-"""「抜粋リスト」: 用途（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
+"""「選定リスト」: 対象（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
 
 - 抜粋は、文書の場所（相対パス・行・見出し）への参照で持つ。本文は写さない（書き出すときに、索引から読む）。
   索引を作り直しても残る（文書の表とは別の表）。同じ場所を、複数のテーマに入れてよい。
@@ -64,7 +64,7 @@ class Themes:
 
     # ---- テーマ・抜粋 ----
     def themes(self, coll):
-        """用途の、全テーマと抜粋。[{id, category, name, clips: [{id, rel, heading, line, title, date, kind, snippet, missing}]}]"""
+        """対象の、全テーマと抜粋。[{id, category, name, clips: [{id, rel, heading, line, title, date, kind, snippet, missing}]}]"""
         out = []
         for t in self.db.execute("SELECT * FROM themes WHERE coll=? ORDER BY category, name", (coll,)).fetchall():
             clips = []
@@ -131,13 +131,13 @@ class Themes:
         return out
 
     def summary(self, coll):
-        """この対象の、抜粋リストの規模（テーマの数・抜粋の数）。"""
+        """この対象の、選定リストの規模（テーマの数・抜粋の数）。"""
         t = self.db.execute("SELECT COUNT(*) FROM themes WHERE coll=?", (coll,)).fetchone()[0]
         c = self.db.execute("SELECT COUNT(*) FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchone()[0]
         return {"themes": t, "clips": c}
 
     def drop_coll(self, coll):
-        """この対象の、抜粋リスト（テーマと抜粋）をすべて消す。"""
+        """この対象の、選定リスト（テーマと抜粋）をすべて消す。"""
         with self.db:
             self.db.execute("DELETE FROM clips WHERE theme_id IN (SELECT id FROM themes WHERE coll=?)", (coll,))
             self.db.execute("DELETE FROM themes WHERE coll=?", (coll,))
@@ -188,7 +188,7 @@ class Themes:
             self.db.execute("DELETE FROM clips WHERE theme_id=?", (theme_id,))
             self.db.execute("DELETE FROM themes WHERE id=?", (theme_id,))
 
-    # ---- 用途ごとの設定（伏せ字の初期値・登録した語） ----
+    # ---- 対象ごとの設定（伏せ字の初期値・登録した語） ----
     def get_mask(self, coll):
         r = self.db.execute("SELECT v FROM meta WHERE k=?", ("mask:" + coll,)).fetchone()
         d = json.loads(r[0]) if r else {}
@@ -206,7 +206,7 @@ class Themes:
         clip: AI 用の、1 か所あたりの詳しさ。"list"（1 行ずつの一覧）"300"（要点）"800"（ふつう）"1500"（長め）"none"（全文）。
         本文は、先頭を切るのではなく、検索した語のある文を抜き出す（語が無いときは、先頭から）。語は ** で強調する。出典は、番号つきで、リンクを付ける。
         order: 1 つのテーマの中の並び。"date"（日付順。既定）"name"（文書名＝ファイル名の順。数字は、数の大きさで比べる）"added"（追加した順）。
-        split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、用途の設定）。
+        split: 上限に入りきらないとき、捨てずに、パートに分ける（False なら、入らない分は入れない）。mask: {"on": bool, "words": [[語, 代わり]…]}（None なら、対象の設定）。
         {"text"（先頭のパート）, "parts": [文…], "report": {...}, "omitted": 入らなかった数, "count": 入れた数} を返す。"""
         mask = mask if mask is not None else self.get_mask(coll)
         masker = _Masker(mask.get("on"), mask.get("words") or [])
@@ -274,7 +274,7 @@ class Themes:
             return ""
         how = "1 件ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は **強調**）"
         guide = "番号つきの 1 行が 1 件です。" if mode == "list" else "「### [番号]」の見出しが、1 件の始まりです（目次の項目から、そこへ飛べます）。"
-        return "# 資料（用途: %s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
+        return "# 文書目録（対象: %s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
 
     @staticmethod
     def _theme_head(t, fmt, n=0):
