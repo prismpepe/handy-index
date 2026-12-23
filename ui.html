@@ -185,7 +185,7 @@ progress { flex: 1; }
       <textarea id="exWords" rows="3" style="width:100%"></textarea></div>
     <div class="row" style="margin:8px 0"><button class="primary" id="exGo">書き出す</button><span id="exMsg" class="roots"></span></div>
     <div id="exReport" class="note" hidden></div>
-    <div class="row" id="exBtns" hidden style="margin:6px 0"><label id="exPartBox" hidden>パート <select id="exPartSel"></select></label><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button></div>
+    <div class="row" id="exBtns" hidden style="margin:6px 0"><label id="exPartBox" hidden>パート <select id="exPartSel"></select></label><button id="exCopy">コピー</button><button id="exSave">ファイルに保存...</button><button id="exClear" title="下の目録の表示を消します（選定リストは、そのままです）">表示を消す</button></div>
     <textarea id="exText" rows="16" style="width:100%" hidden readonly></textarea>
   </div>
 </div>
@@ -503,6 +503,7 @@ async function renderThemes(selId) {
   await loadThemes();
   if (selId && !thData.themes.some(t => t.id === +selId)) selId = 0;
   curTheme = +selId || 0;
+  clearExport();                                          // 一覧やテーマが変わったら、古い目録は消す（表示は、いつも今の内容）
   const f = $('thFilter').value.trim().toLowerCase();
   const byCat = {}; thData.themes.filter(t => !f || thLabel(t).toLowerCase().includes(f)).forEach(t => (byCat[t.category] = byCat[t.category] || []).push(t));
   const cats = Object.keys(byCat).sort();
@@ -595,20 +596,27 @@ $('bkAdd').onclick = () => { if (bulkCount() < 1) { setSummary('追加する検�
 $('addClose').onclick = () => $('dlgAdd').close();
 $('addOpen').onclick = async () => { $('dlgAdd').close(); const t = thData.themes.find(t => t.name === ($('addName').value.trim().split(' › ').pop())); if (t) curTheme = t.id; showTab('theme'); };
 // ---- 書き出し ----
+function clearExport() { exParts = []; $('exText').value = ''; ['exText', 'exBtns', 'exReport'].forEach(i => $(i).hidden = true); $('exMsg').textContent = ''; }
+$('exClear').onclick = clearExport;
+['exScope', 'exFmt', 'exClip', 'exSize', 'exOrder', 'exSplit', 'exMask', 'exWords'].forEach(i => $(i).addEventListener('change', clearExport));      // 設定を変えたら、古い目録は消す
 $('exMask').onchange = () => { $('exWordsBox').hidden = !$('exMask').checked; };
 $('exFmt').onchange = () => { ['exSizeBox', 'exClipBox', 'exSplitBox'].forEach(i => $(i).hidden = $('exFmt').value !== 'ai'); };
 $('exGo').onclick = async () => {
   const v = $('exScope').value, scope = v.startsWith('t:') ? { theme: +v.slice(2) } : v.startsWith('c:') ? { category: v.slice(2) } : { coll: true };
   if (!thData.themes.length) { $('exMsg').textContent = '書き出すテーマがありません。'; return; }
   const words = $('exWords').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf('='); return i < 0 ? [l, ''] : [l.slice(0, i), l.slice(i + 1)]; });
-  const r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked, $('exOrder').value);
+  const label = $('exScope').options[$('exScope').selectedIndex].textContent;
+  clearExport(); $('exMsg').textContent = '書き出しています...';
+  let r;
+  try { r = await api.theme_export($('fColl').value, scope, $('exFmt').value, $('exSize').value, { on: $('exMask').checked, words }, $('exClip').value, $('exSplit').checked, $('exOrder').value); }
+  catch (e) { $('exMsg').textContent = '書き出せませんでした: ' + (e && e.message || e); return; }
   if (r.error) { $('exMsg').textContent = r.error; return; }
   exParts = r.parts && r.parts.length ? r.parts : [r.text];
   $('exPartSel').innerHTML = exParts.map((t, i) => `<option value="${i}">パート ${i + 1} / ${exParts.length}（${t.length.toLocaleString()} 文字）</option>`).join(''); $('exPartBox').hidden = exParts.length < 2;
-  $('exMsg').textContent = `${r.count} か所を書き出しました（全部で ${exParts.reduce((a, t) => a + t.length, 0).toLocaleString()} 文字${exParts.length > 1 ? '、' + exParts.length + ' パートに分けました' : ''}${r.omitted ? '、' + r.omitted + ' か所は入りませんでした' : ''}）。`;
+  $('exMsg').textContent = `「${label}」の ${r.count} か所を書き出しました（全部で ${exParts.reduce((a, t) => a + t.length, 0).toLocaleString()} 文字${exParts.length > 1 ? '、' + exParts.length + ' パートに分けました' : ''}${r.omitted ? '、' + r.omitted + ' か所は入りませんでした' : ''}）。`;
   const rp = Object.entries(r.report || {}).map(([k, n]) => `${k} ${n} 件`).join('、');
   $('exReport').hidden = !($('exMask').checked); $('exReport').textContent = $('exMask').checked ? ('伏せたもの: ' + (rp || 'なし') + '。' + (r.warning || '')) : '';
-  $('exText').hidden = false; $('exText').value = exParts[0]; $('exBtns').hidden = false;
+  $('exText').hidden = false; $('exText').value = exParts[0]; $('exText').scrollTop = 0; $('exBtns').hidden = false;
 };
 $('exPartSel').onchange = () => { $('exText').value = exParts[+$('exPartSel').value]; };
 $('exCopy').onclick = () => { api.copy_text($('exText').value); $('exMsg').textContent = 'コピーしました。'; };
