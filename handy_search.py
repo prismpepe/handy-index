@@ -28,7 +28,7 @@ import otherapp
 import winplace
 
 APP_NAME = "Handy Index"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 try:
     from hs_build import BUILD_DATE          # build.cmd が、ビルドのときに書く
 except ImportError:
@@ -83,6 +83,7 @@ class Api:
         self._index = index
         self._lock = threading.Lock()
         self._upd = {"running": False, "coll": "", "done": 0, "total": 0, "path": "", "stats": None, "error": "", "cancel": False, "phase": ""}
+        self._pending = {}                        # テーマに影響があるので、更新を待っている登録フォルダー（名前 → 調べた結果）
 
     # ---- 索引（画面から呼ぶたびに、同じ接続を使う。SQLite は、スレッドをまたいで使う） ----
     @property
@@ -107,7 +108,8 @@ class Api:
     def get_state(self):
         colls = []
         for name, roots in self.idx.collections().items():
-            colls.append({"name": name, "roots": roots, **self.idx.stats(name)})
+            gone = bool(self.idx.missing_roots(name))
+            colls.append({"name": name, "roots": roots, "unavailable": gone, "pending": not gone and name in self._pending, **self.idx.stats(name)})
         return {"version": APP_VERSION, "collections": colls, "prefs": self._prefs(), "update": self.poll_update(),
                 "kinds": [r[0] for r in self.idx.db.execute("SELECT DISTINCT kind FROM docs ORDER BY kind")]}
 
@@ -124,7 +126,7 @@ class Api:
         if not name:
             return {"error": "名前を入力してください。"}
         if not roots:
-            return {"error": "検索の対象のフォルダーを選んでください。"}
+            return {"error": "フォルダーを選んでください。"}
         self.idx.set_collection(name, roots)
         applog.log("コレクションを保存: %s %s" % (name, roots))
         return {"ok": True, "name": name}
@@ -132,25 +134,31 @@ class Api:
     def wipe_themes(self, coll):
         """この対象の、テーマをすべて消す（索引・ファイル・伏せ字の設定は、そのまま）。"""
         self.th.drop_themes(str(coll))
-        applog.log("選定リストをすべて消しました: %s" % coll)
+        applog.log("テーマをすべて消しました: %s" % coll)
         return {"ok": True}
 
-    def reset_collection(self, name):
-        """この対象の索引と選定リストを、すべて消して、同じ場所から、索引を作り直す（ファイルは消えない）。"""
+    def reset_collection(self, name, drop_themes=False, remove=()):
+        """索引を捨てて、同じ場所から作り直す（ファイルは消えない）。テーマは、drop_themes のときだけ消す。
+        フォルダーを開けないときは、何もしない（読み直せないので）。"""
         name = str(name)
         roots = self.idx.collections().get(name)
         if roots is None:
-            return {"error": "対象がありません。"}
+            return {"error": "登録したフォルダーがありません。"}
         if self._upd.get("running"):
             return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
+        if self.idx.missing_roots(name):
+            return {"error": "フォルダーを開けないため、作り直せません。"}
+        self.th.remember(name)
+        added = [] if drop_themes else self.idx.changes(name)["added"]        # 作り直す前に、新しく現れた文書を控える（名前の変化を追うため）
         self.idx.delete_collection(name)
-        self.th.drop_coll(name)
+        if drop_themes:
+            self.th.drop_themes(name)
         self.idx.set_collection(name, roots)
-        applog.log("索引と選定リストを消して、作り直します: %s" % name)
-        return self.update_index(name)
+        applog.log("索引を作り直します: %s%s" % (name, "（テーマも消しました）" if drop_themes else ""))
+        return self._start_update(name, added, remove)
 
     def reset_all(self):
-        """このアプリのデータ（すべての対象の索引と、すべての選定リスト）を消す。ファイルは消えない。設定（ウィンドウの位置など）は、残す。"""
+        """このアプリのデータ（すべての対象の索引と、すべてのテーマ）を消す。ファイルは消えない。設定（ウィンドウの位置など）は、残す。"""
         if self._upd.get("running"):
             return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
         for name in list(self.idx.collections()):
@@ -160,39 +168,119 @@ class Api:
         return {"ok": True}
 
     def collection_themes(self, name):
-        """この対象の、選定リストの規模（対象から外すとき、消える数を知らせるため）。"""
+        """この対象の、テーマの規模（対象から外すとき、消える数を知らせるため）。"""
         return self.th.summary(str(name))
 
     def remove_collection(self, name, drop_themes=True):
-        """対象から外す。索引と、この対象の選定リスト（テーマと抜粋）を消す（ファイルは消えない）。選定リストは、文書の名前で覚えているので、
-        対象を外したあとに残すと、同じ名前で足し直したとき、行き先の無い抜粋が戻る。索引の作り直し（更新）では、選定リストは残る。"""
+        """対象から外す。索引と、この対象のテーマ（抜粋を含む）を消す（ファイルは消えない）。テーマは、文書の名前で覚えているので、
+        対象を外したあとに残すと、同じ名前で足し直したとき、行き先の無い抜粋が戻る。索引の作り直し（更新）では、テーマは残る。"""
         self.idx.delete_collection(str(name))
         if drop_themes:
             self.th.drop_coll(str(name))
-            applog.log("対象を外し、選定リストも消しました: %s" % name)
+            applog.log("対象を外し、テーマも消しました: %s" % name)
+        return {"ok": True}
+
+    # ---- フォルダーの変化を調べる（索引は書き換えない） ----
+    def _check(self, idx, th, name):
+        if idx.missing_roots(name):
+            self._pending.pop(name, None)
+            return {"unavailable": True}
+        th.remember(name)
+        ch = idx.changes(name)
+        rewritten, removed = set(ch["changed"]) | set(ch["added"]), set(ch["removed"])
+        cache = {}
+
+        def lookup(rel):
+            if rel not in cache:
+                if rel in rewritten:
+                    try:
+                        cache[rel] = idx.parse_sections(ch["paths"][rel])
+                    except OSError:
+                        cache[rel] = th._db_sections(name, rel)
+                else:
+                    cache[rel] = None if rel in removed else th._db_sections(name, rel)
+            return cache[rel]
+
+        imp = th.impact(name, lookup, ch["added"])
+        out = {"added": len(ch["added"]), "changed": len(ch["changed"]), "removed": len(ch["removed"]), "moved": imp["moved"], "lost": imp["lost"],
+               "impact": bool(imp["moved"] or imp["lost"]), "new": ch["added"]}
+        if out["impact"]:
+            self._pending[name] = out
+        else:
+            self._pending.pop(name, None)
+        return out
+
+    def check(self, name):
+        name = str(name)
+        if name not in self.idx.collections():
+            return {"error": "登録したフォルダーがありません。"}
+        if self._upd.get("running"):
+            return {"busy": True}
+        return self._check(self.idx, self.th, name)
+
+    def relocate(self, name, path, sure=False):
+        """登録したフォルダーの場所を指定し直す。テーマは引き継ぐ（文書の場所は、フォルダーからの相対で覚えているので）。"""
+        name, path = str(name), os.path.abspath(str(path or ""))
+        if name not in self.idx.collections():
+            return {"error": "登録したフォルダーがありません。"}
+        if self._upd.get("running"):
+            return {"error": "索引を更新中です。終わってから、もう一度、押してください。"}
+        if not os.path.isdir(path):
+            return {"error": "フォルダーを選んでください。"}
+        old = self.idx.collections()[name]
+        self.idx.set_collection(name, [path])
+        docs = self.idx.stats(name)["docs"]
+        if not sure and docs and len(self.idx.changes(name)["removed"]) == docs:
+            self.idx.set_collection(name, old)
+            return {"confirm": "選んだフォルダーには、これまで登録していた文書が 1 件もありません。このフォルダーでよいですか。"}
+        applog.log("フォルダーの場所を指定し直しました: %s %s" % (name, path))
         return {"ok": True}
 
     # ---- 索引の更新（別スレッド）----
-    def update_index(self, name):
+    def update_index(self, name, accept=False, remove=()):
+        """テーマに影響があるときは、accept が無ければ更新せず、影響を返す。remove は、元の場所がなくなる項目のうち、取り除くもの。"""
+        name = str(name)
+        if name not in self.idx.collections():
+            return {"error": "登録したフォルダーがありません。"}
+        if self._upd["running"]:
+            return {"error": "索引を更新中です。"}
+        c = self._check(self.idx, self.th, name)
+        if c.get("unavailable"):
+            return {"error": "フォルダーを開けないため、更新していません。"}
+        if c.get("impact") and not accept:
+            return {"impact": c}
+        return self._start_update(name, c["new"], remove)
+
+    def _start_update(self, name, added, remove):
         with self._lock:
             if self._upd["running"]:
                 return {"error": "索引を更新中です。"}
-            if str(name) not in self.idx.collections():
-                return {"error": "コレクションがありません。"}
-            self._upd.update(running=True, coll=str(name), done=0, total=0, path="", stats=None, error="", cancel=False, phase="")
-        threading.Thread(target=self._update_worker, args=(str(name),), daemon=True).start()
+            self._upd.update(running=True, coll=name, done=0, total=0, path="", stats=None, error="", cancel=False, phase="")
+        threading.Thread(target=self._update_worker, args=(name, list(added), list(remove or [])), daemon=True).start()
         return {"ok": True}
 
-    def _update_worker(self, name):
+    def _open_index(self):
+        """別スレッドでは、別の接続を使う（SQLite の接続は、同時に使わない）。"""
+        return hs_index.Index(db_path()) if self._index is None or self._index.path != ":memory:" else self._index
+
+    def _do_update(self, idx, name, added, remove, progress=None):
+        """索引を更新して、テーマの項目の場所を合わせる。"""
+        stats = idx.update(name, progress=progress, cancel=lambda: self._upd["cancel"])
+        if not stats.get("cancelled") and not stats.get("unavailable"):
+            hs_theme.Themes(idx).reconcile(name, added, remove)
+            self._pending.pop(name, None)
+            with idx.db:
+                idx.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, '1')", ("built:" + name,))
+        return stats
+
+    def _update_worker(self, name, added, remove):
         try:
-            # 別スレッドでは、別の接続を使う（SQLite の接続は、同時に使わない）
-            idx = hs_index.Index(db_path()) if self._index is None or self._index.path != ":memory:" else self._index
+            idx = self._open_index()
+
             def progress(done, total, path):
                 self._upd.update(done=done, total=total, path=path)
-            stats = idx.update(name, progress=progress, cancel=lambda: self._upd["cancel"])
+            stats = self._do_update(idx, name, added, remove, progress)
             self._upd["stats"] = stats
-            if not stats.get("cancelled"):
-                idx.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES (?, '1')", ("built:" + name,)); idx.db.commit()
             applog.log("索引を更新: %s %s" % (name, stats))
             if idx is not self._index:
                 idx.close()
@@ -203,12 +291,12 @@ class Api:
             self._upd["running"] = False
 
     def auto_update(self):
-        """起動時に、いちど索引を作った対象を、差分で更新する（利用者が「索引を作る」を押したことのあるものだけ）。"""
+        """起動時に、いちど索引を作った対象を、差分で更新する。テーマに影響があるもの・フォルダーを開けないものは、何も書き換えない。"""
         names = [n for n in self.idx.collections() if self.idx.db.execute("SELECT 1 FROM meta WHERE k=?", ("built:" + n,)).fetchone()]
         with self._lock:
             if self._upd["running"] or not names:
                 return {"started": False}
-            self._upd.update(running=True, coll=names[0], done=0, total=0, path="", stats=None, error="", cancel=False)
+            self._upd.update(running=True, coll=names[0], done=0, total=0, path="", stats=None, error="", cancel=False, phase="")
         threading.Thread(target=self._auto_worker, args=(names,), daemon=True).start()
         return {"started": True}
 
@@ -216,9 +304,12 @@ class Api:
         try:
             for n in names:
                 self._upd.update(coll=n, done=0, total=0)
-                idx = hs_index.Index(db_path())
-                self._upd["stats"] = idx.update(n, progress=lambda d, t, p: self._upd.update(done=d, total=t, path=p), cancel=lambda: self._upd["cancel"])
-                idx.close()
+                idx = self._open_index()
+                c = self._check(idx, hs_theme.Themes(idx), n)
+                if not c.get("unavailable") and not c.get("impact"):
+                    self._upd["stats"] = self._do_update(idx, n, c["new"], [], lambda d, t, p: self._upd.update(done=d, total=t, path=p))
+                if idx is not self._index:
+                    idx.close()
         except Exception as e:
             applog.log("自動更新に失敗: %s: %s" % (type(e).__name__, e))
             self._upd["error"] = "索引を更新できませんでした（%s）" % e
@@ -229,7 +320,7 @@ class Api:
     def find_changes(self, name):
         roots = self.idx.collections().get(str(name))
         if roots is None:
-            return {"error": "対象がありません。"}
+            return {"error": "登録したフォルダーがありません。"}
         ch = hs_refresh.find_changes(roots)
         return {"changes": ch, "pairs": sum(len(c["pairs"]) for c in ch), "undecided": sum(len(c["undecided"]) for c in ch)}
 
@@ -275,9 +366,14 @@ class Api:
                     failed += len(jobs[k:k + 20])
             self._upd["done"] = len(jobs)
             self._upd.update(phase="索引", path="")
-            idx = hs_index.Index(db_path())
-            stats = idx.update(name)
-            idx.close()
+            idx = self._open_index()
+            c = self._check(idx, hs_theme.Themes(idx), name)
+            if c.get("unavailable") or c.get("impact"):            # テーマに影響があれば、索引は更新せず、設定画面で確認してもらう
+                stats = {"added": 0, "updated": 0, "unchanged": 0, "removed": 0, "waiting": True}
+            else:
+                stats = self._do_update(idx, name, c["new"], [])
+            if idx is not self._index:
+                idx.close()
             stats.update(refreshed=applied, refresh_failed=failed, refresh_undecided=undecided)
             self._upd["stats"] = stats
             applog.log("差し替えを反映: %s %s" % (name, stats))
@@ -406,7 +502,7 @@ class Api:
                 "images": self._images_of(d, text), "original": orig or "", "original_how": how, "unsearchable": bool(d["unsearchable"]),
                 "from": d["mail_from"] or "", "attachments": d["attachments"] or []}
 
-    # ---- 選定リスト（対象 › カテゴリー › テーマ › 抜粋） ----
+    # ---- テーマ（対象 › カテゴリー › テーマ › 抜粋） ----
     @property
     def th(self):
         if getattr(self, "_th", None) is None or self._th.idx is not self.idx:
@@ -437,12 +533,6 @@ class Api:
     def theme_move(self, clip_ids, to_theme_id, copy=False):
         n = self.th.move_clips([int(x) for x in (clip_ids or [])], int(to_theme_id), bool(copy))
         return {"n": n, "note": "%d か所を%sました。" % (n, "コピーし" if copy else "移し")}
-
-    def theme_relink(self, coll):
-        """見つからない文書の抜粋を、名前が同じ（更新日・サイト名を除く）文書へ付け替える。"""
-        r = self.th.relink(coll)
-        applog.log("抜粋の付け替え: %s %s" % (coll, r))
-        return r
 
     def theme_remove_clips(self, clip_ids):
         for x in clip_ids or []:

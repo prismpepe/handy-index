@@ -21,14 +21,14 @@ Windows 用のアプリです。[Handy Convert](https://github.com/prismpepe/han
 ## 使い方
 
 1. [Releases](https://github.com/prismpepe/handy-index/releases) から `HandyIndex.exe` を取得して開きます（インストール不要）。
-2. 「対象・索引」で、Markdown が入っているフォルダーを登録します。
-3. 「検索」で言葉を入れて探します。
+2. 「設定」で、Markdown が入っているフォルダーを登録します。
+3. 「検索／テーマ抽出」で言葉を入れて探します。
 
 くわしくは [使い方の説明書](docs/取扱説明書.md) を見てください。変更点は [更新履歴](docs/更新履歴.md) です。
 
 ## アンインストール
 
-`HandyIndex.exe` を削除し、データのフォルダー `%APPDATA%\HandyIndex\`（索引のデータベース・選定リスト・設定）も削除します。レジストリには何も書きません。くわしくは [説明書](docs/取扱説明書.md) の「アンインストール」を見てください。
+`HandyIndex.exe` を削除し、データのフォルダー `%APPDATA%\HandyIndex\`（索引のデータベース・テーマ・設定）も削除します。レジストリには何も書きません。くわしくは [説明書](docs/取扱説明書.md) の「アンインストール」を見てください。
 
 ## 姉妹アプリ
 

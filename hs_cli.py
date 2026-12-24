@@ -1,10 +1,10 @@
 """コマンドライン検索（画面を出さずに、検索の結果を JSON で返す）。
 
-    HandyIndex.exe --search 語 [--coll 対象] [--limit 50] [--detail 300] [--out 結果.json]
+    HandyIndex.exe --search 語 [--coll 名前] [--limit 50] [--detail 300] [--out 結果.json]
 
 別のアプリ・AI・スクリプトから使うためのもの。1 件の形は、「文書目録」の書き出し（AI に渡す形）と同じ考え方で、
 検索した語のある文を「points」に抜き出し、出典を file:/// のリンクで付ける。索引は読むだけで、何も書き換えない
-（索引が無い・対象が無いときは、そう答える）。
+（索引が無い・登録が無いときは、そう答える）。
 """
 import argparse
 import json
@@ -75,12 +75,12 @@ def run(idx, a):
     if a.list_colls:
         return {"collections": [{"name": n, "roots": r} for n, r in colls.items()]}, 0
     if not colls:
-        return {"error": "検索の対象がありません。Handy Index の画面で、対象のフォルダーを選び、索引を作ってください。"}, 1
+        return {"error": "登録したフォルダーがありません。Handy Index の画面で、フォルダーを登録してください。"}, 1
     coll = a.coll or (next(iter(colls)) if len(colls) == 1 else None)
     if coll is None:
-        return {"error": "対象が複数あります。--coll で選んでください。", "collections": list(colls)}, 2
+        return {"error": "登録フォルダーが複数あります。--coll で選んでください。", "collections": list(colls)}, 2
     if coll not in colls:
-        return {"error": "対象「%s」がありません。" % coll, "collections": list(colls)}, 2
+        return {"error": "登録フォルダー「%s」がありません。" % coll, "collections": list(colls)}, 2
     q = a.search or ""
     scope = None if a.attach == "both" else a.attach
     try:
@@ -98,9 +98,9 @@ def run(idx, a):
 
 HELP = """Handy Index（コマンドライン）
   HandyIndex.exe --search 語 [オプション]    検索して、結果を JSON で出す（画面は出さない）
-  HandyIndex.exe --list-colls                検索の対象の一覧を、JSON で出す
+  HandyIndex.exe --list-colls                登録フォルダーの一覧を、JSON で出す
 オプション
-  --coll 名前        対象（1 つだけのときは、省略できる）
+  --coll 名前        登録フォルダーの名前（1 つだけのときは、省略できる）
   --limit N          最大の件数（既定 50）      --offset N   読み飛ばす件数
   --detail 0|300|800|1500|none   points（語のある文）の長さ（既定 300、0 は出さない）
   --kind 種類        メール・PDF など（繰り返せる）  --from / --to 2026-01-01   期間
@@ -110,7 +110,7 @@ HELP = """Handy Index（コマンドライン）
   --strict-names     まとめるとき、記号の違いを区別する
   --unsearchable     文字が取れていない書類だけ
   --out ファイル     JSON を、ファイルに書く（なければ、標準出力）
-終了コード: 0 正常 / 1 対象・索引がない / 2 指定の誤り
+終了コード: 0 正常 / 1 登録・索引がない / 2 指定の誤り
 """
 
 

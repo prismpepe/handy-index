@@ -1,4 +1,4 @@
-"""選定リスト（テーマ・抜粋・書き出し・伏せ字）の試験。"""
+"""テーマ（抜粋・書き出し・伏せ字）の試験。"""
 import os
 import sys
 
@@ -36,7 +36,7 @@ def test_テーマに抜粋を足す_同じ場所は重ならない_複数のテ
     assert [t["name"] for t in th.themes("c")] == ["ほか"]
 
 
-def test_索引を作り直しても_選定リストは残る_文書が消えたら_missing(tmp_path):
+def test_索引を作り直しても_テーマは残る_文書が消えたら_missing(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -235,29 +235,191 @@ def test_書き出しの並びは_日付順_文書名順_追加した順を選�
     assert hs_theme.name_key("a/第2回.md") < hs_theme.name_key("a/第10回.md") and hs_theme.name_key("Ａ１.md") == hs_theme.name_key("a1.md")
 
 
-def test_名前が変わった文書の抜粋を_名前が同じ文書へ付け替える_決められないものは触らない(tmp_path):
+def _app(tmp_path, files):
+    import handy_search
     root = str(tmp_path / "d")
-    put(root, "【話】補正 ( 2026-06-23 更新 ) - blog.md", "# 補正\n\n## 手順\n\n本文です。\n")
-    put(root, "【話】新しい酒 - blog.md", "# 新しい酒\n\n本文です。\n")
+    for name, text in files.items():
+        put(root, name, text)
+    idx = hs_index.Index(":memory:")
+    api = handy_search.Api(idx)
+    api.add_collection("c", [root])
+    idx.update("c")
+    return root, idx, api
+
+
+def _wait(api):
+    import time
+    for _ in range(200):
+        if not api.poll_update()["running"]:
+            return
+        time.sleep(0.02)
+    raise AssertionError("更新が終わらない")
+
+
+BODY = "# 題\n\n前置き\n\n## 費用\n\n足場の費用の話\n\n## 日程\n\n工事の日程の話\n"
+
+
+def _clip_on(api, heading, rel="a.md"):
+    line = api.idx.db.execute("SELECT s.line FROM sec s JOIN docs d ON d.id=s.doc_id WHERE d.rel=? AND s.heading=?", (rel, heading)).fetchone()[0]
+    api.th.add_clip("c", "t", "", rel, line, heading)
+
+
+def _clips(api):
+    return api.th.themes("c")[0]["clips"]
+
+
+def test_行がずれても同じ区画を指す_影響は更新の前に分かり_承知するまで索引は変えない(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "日程")
+    put(root, "a.md", BODY.replace("前置き", "前置き\n\n追記1\n\n追記2\n\n追記3"))
+    r = api.update_index("c")
+    assert len(r["impact"]["moved"]) == 1 and r["impact"]["lost"] == []
+    assert "追記1" not in api.th._db_sections("c", "a.md")[0][2]              # 索引は、まだ前のまま
+    assert api.update_index("c", True) == {"ok": True}
+    _wait(api)
+    k = _clips(api)[0]
+    assert not k["missing"] and "工事の日程の話" in k["snippet"]
+    assert api.check("c")["impact"] is False
+
+
+def test_テーマに影響しない変化は_確認なしで更新する(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "日程")
+    put(root, "b.md", "# 別\n\n本文\n")
+    assert api.update_index("c") == {"ok": True}
+    _wait(api)
+    assert idx.stats("c")["docs"] == 2
+
+
+def test_元の場所がなくなる項目は_残すか取り除くかを選べる_残した項目は二度と知らせず_目録には入れない(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY, "b.md": "# 別\n\n本文\n"})
+    _clip_on(api, "費用")
+    _clip_on(api, "日程")
+    put(root, "a.md", BODY.replace("## 費用", "## お金").replace("足場の費用の話", "別の話"))
+    imp = api.update_index("c")["impact"]
+    assert [x["heading"] for x in imp["lost"]] == ["費用"]
+    api.update_index("c", True)
+    _wait(api)
+    assert sorted(c["missing"] for c in _clips(api)) == [False, True]          # 残す（消さない）
+    assert api.check("c")["impact"] is False
+    out = api.th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})
+    assert out["lost"] == 1 and "1 か所は、元の場所がないため" in out["text"] and "別の話" not in out["text"]
+    os.remove(os.path.join(root, "a.md"))
+    imp = api.update_index("c")["impact"]
+    api.update_index("c", True, [x["id"] for x in imp["lost"]])              # 取り除く
+    _wait(api)
+    assert [c["heading"] for c in _clips(api)] == ["費用"]                      # 前から「元の文書なし」の項目は残る
+
+
+def test_名前が変わった文書は付け直し_候補が複数なら付け直さない(tmp_path):
+    root, idx, api = _app(tmp_path, {"補正.md": "# 補正\n\n本文です。\n", "重複.md": "# 重複\n\n本文\n"})
+    api.th.add_clip("c", "t", "", "補正.md", 1, "補正")
+    api.th.add_clip("c", "t", "", "重複.md", 1, "重複")
+    os.rename(os.path.join(root, "補正.md"), os.path.join(root, "補正 ( 2026-06-23 更新 ) - blog.md"))
+    os.remove(os.path.join(root, "重複.md"))
     put(root, "重複 - a.md", "# 重複\n\n本文\n")
     put(root, "重複 - b.md", "# 重複\n\n本文\n")
-    idx = hs_index.Index(":memory:")
-    idx.set_collection("c", [root]); idx.update("c")
-    th = hs_theme.Themes(idx)
-    th.add_clip("c", "記事", "", "【話】補正.md", 1, "補正")                 # 作り直す前の名前（かっこ・サイト名なし）
-    th.add_clip("c", "記事", "", "【話】新しい酒.md", 1, "新しい酒")
-    th.add_clip("c", "記事", "", "重複.md", 1, "重複")                      # 同じ名前の文書が 2 つ（決められない）
-    th.add_clip("c", "記事", "", "消えた.md", 1, "x")
-    r = th.relink("c")
-    assert r == {"relinked": 2, "merged": 0, "ambiguous": 1, "notfound": 1}
-    got = {c["rel"]: c["missing"] for c in th.themes("c")[0]["clips"]}
-    assert got["【話】補正 ( 2026-06-23 更新 ) - blog.md"] is False and got["【話】新しい酒 - blog.md"] is False
-    assert got["重複.md"] is True and got["消えた.md"] is True                 # 触らない
-    assert th.relink("c")["relinked"] == 0                                    # 2 回目は、何もしない
-    assert hs_theme.stem_key("【話】補正 ( 2026-06-23 更新 ) - pepe’s blog.md") == hs_theme.stem_key("【話】補正.md")
+    imp = api.update_index("c")["impact"]
+    assert len(imp["moved"]) == 1 and len(imp["lost"]) == 1
+    api.update_index("c", True)
+    _wait(api)
+    got = {c["rel"]: c["missing"] for c in _clips(api)}
+    assert got == {"補正 ( 2026-06-23 更新 ) - blog.md": False, "重複.md": True}
 
 
-def test_選定リストの規模を数え_対象のまとめだけを消せる(tmp_path):
+def test_フォルダーを開けない間は何も消さない_場所を指定し直すとテーマを引き継ぐ(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "日程")
+    moved = root + "_moved"
+    os.rename(root, moved)
+    assert idx.update("c")["unavailable"] and idx.stats("c")["docs"] == 1
+    assert "error" in api.update_index("c") and "error" in api.reset_collection("c", True)
+    assert api.get_state()["collections"][0]["unavailable"] is True
+    assert idx.stats("c")["docs"] == 1 and api.th.summary("c")["clips"] == 1
+    other = tmp_path / "other"
+    other.mkdir()
+    assert "confirm" in api.relocate("c", str(other))
+    assert idx.collections()["c"] == [root]
+    assert api.relocate("c", moved) == {"ok": True}
+    assert api.update_index("c") == {"ok": True}
+    _wait(api)
+    assert not _clips(api)[0]["missing"]
+    assert api.remove_collection("c")["ok"]
+
+
+def test_索引を作り直してもテーマは残り_指定したときだけ消える(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "日程")
+    assert api.reset_collection("c") == {"ok": True}
+    _wait(api)
+    assert idx.stats("c")["docs"] == 1 and not _clips(api)[0]["missing"]
+    api.reset_collection("c", True)
+    _wait(api)
+    assert api.th.summary("c")["themes"] == 0 and idx.stats("c")["docs"] == 1
+
+
+def test_起動時の自動更新は_テーマに影響があれば待つ(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    idx.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('built:c', '1')")
+    _clip_on(api, "日程")
+    os.remove(os.path.join(root, "a.md"))
+    assert api.auto_update() == {"started": True}
+    _wait(api)
+    assert idx.stats("c")["docs"] == 1 and api.get_state()["collections"][0]["pending"] is True
+
+
+def test_以前の版で足した項目も_行がずれたら見出しで追う(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "日程")
+    idx.db.execute("UPDATE clips SET anchor=NULL")                             # v0.1.0 で足した項目には、目印が無い
+    put(root, "a.md", BODY.replace("前置き", "前置き\n\n追記1\n\n追記2"))
+    assert len(api.update_index("c")["impact"]["moved"]) == 1
+    api.update_index("c", True)
+    _wait(api)
+    assert "工事の日程の話" in _clips(api)[0]["snippet"]
+
+
+def test_言葉を入れずに探して入れた項目は_変化が無ければ影響にならない(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY, "b.md": "本文だけ\n\n## 章\n\n中身\n", "空.md": ""})
+    assert api.theme_add_search("c", "全部", "", {"q": "", "main": True, "attach": True})["added"] == 3
+    assert api.check("c")["impact"] is False
+    idx.db.execute("UPDATE clips SET anchor=NULL")                             # v0.1.0 で足した項目
+    assert api.check("c")["impact"] is False
+    put(root, "a.md", BODY.replace("# 題", "# 新しい題"))                        # 題が変わっても、文書全体を指す項目はそのまま
+    assert api.update_index("c") == {"ok": True}
+    _wait(api)
+    assert [c["missing"] for c in _clips(api)] == [False, False, False]
+
+
+def test_誤って元の文書なしになった項目は_次の更新で戻る(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    api.theme_add_search("c", "全部", "", {"q": "", "main": True, "attach": True})
+    idx.db.execute("UPDATE clips SET lost=1, line=-id, anchor=NULL")           # 直す前の版で「更新する」を押した状態
+    assert api.update_index("c") == {"ok": True}
+    _wait(api)
+    assert [c["missing"] for c in _clips(api)] == [False]
+
+
+def test_同じ文書の箇所は_1件にまとめて数え_目録でも1件にする(tmp_path):
+    root, idx, api = _app(tmp_path, {"a.md": BODY})
+    _clip_on(api, "費用")
+    _clip_on(api, "日程")
+    assert api.th.summary("c") == {"themes": 1, "clips": 1}
+    out = api.th.export("c", {"coll": True}, "ai", "none", mask={"on": False, "words": []})
+    text = out["text"]
+    assert out["count"] == 1 and "（1 件）" in text and text.count("\n### ") == 1
+    assert "**要点**（費用）" in text and "**要点**（日程）" in text and text.index("足場") < text.index("工事")
+    assert api.th.export("c", {"coll": True}, "draft", mask={"on": False, "words": []})["text"].count("出典:") == 1
+    # 上限で分かれるときは、続きの見出しを付けて、捨てない
+    old = dict(hs_theme.SIZES); hs_theme.SIZES["4000"] = len(text) - 20
+    try:
+        cut = api.th.export("c", {"coll": True}, "ai", "4000", mask={"on": False, "words": []})
+    finally:
+        hs_theme.SIZES.update(old)
+    assert len(cut["parts"]) == 2 and "（続き）" in cut["parts"][1] and "工事の日程の話" in cut["parts"][1] and cut["count"] == 1
+
+
+def test_テーマの規模を数え_対象のまとめだけを消せる(tmp_path):
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)
     th.add_clip("c", "洗浄", "", "返信.md", 1)
@@ -265,10 +427,10 @@ def test_選定リストの規模を数え_対象のまとめだけを消せる(
     assert th.summary("c") == {"themes": 2, "clips": 3}
     th.add_clip("d", "別", "", "x.md", 1)
     th.drop_coll("c")
-    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象の選定リストは、残る
+    assert th.summary("c") == {"themes": 0, "clips": 0} and th.summary("d") == {"themes": 1, "clips": 1}      # 別の対象のテーマは、残る
 
 
-def test_対象を外すと_選定リストも消え_足し直しても_古い抜粋が戻らない(tmp_path):
+def test_対象を外すと_テーマも消え_足し直しても_古い抜粋が戻らない(tmp_path):
     import handy_search
     idx, th = setup(tmp_path)
     th.add_clip("c", "洗浄", "", "元.md", 1)

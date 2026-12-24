@@ -45,7 +45,7 @@ def test_誤りは_error_と終了コード(tmp_path):
     assert code == 2 and "error" in d
     import hs_index
     d, code = run(hs_index.Index(":memory:"), "--search", "x")
-    assert code == 1 and "対象がありません" in d["error"]
+    assert code == 1 and "登録したフォルダーがありません" in d["error"]
     assert run(idx, "--list-colls")[0]["collections"][0]["name"] == "c"
 
 

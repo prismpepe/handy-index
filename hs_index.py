@@ -90,6 +90,61 @@ class Index:
             self.db.execute("DELETE FROM colls WHERE name=?", (name,))
             self.db.execute("DELETE FROM meta WHERE k=?", ("built:" + name,))                # 「索引を作り終えた」印も、消す（足し直したら、最初から）
 
+    # ---- フォルダーの状態 ----
+    def missing_roots(self, name):
+        """開けないフォルダー（ドライブが繋がっていない・移動・削除）。区別はしない。"""
+        out = []
+        for r in self.collections().get(name) or []:
+            try:
+                with os.scandir(r):
+                    pass
+            except OSError:
+                out.append(r)
+        return out
+
+    def _scan(self, roots):
+        """フォルダーの中の .md。{道の鍵: (道, ルート)} と、索引に入れない重複の鍵。"""
+        files = {}
+        for r in roots:
+            for p in self._walk(r):
+                files[os.path.normcase(os.path.abspath(p))] = (os.path.abspath(p), r)
+        # 変換前の原本の .md（X.md）は、変換結果（X.md.md）が隣にあるとき、重複なので、索引に入れない
+        dup = {k for k in files if os.path.normcase(files[k][0]) + ".md" in files}
+        return files, dup
+
+    @staticmethod
+    def _rel(path, root):
+        return os.path.relpath(path, root).replace("\\", "/")
+
+    def changes(self, name):
+        """索引を書き換えずに、フォルダーとの違いを調べる。文書の場所（相対）で比べるので、フォルダーを移しただけなら、変化は無い。
+        {"added": [rel], "changed": [rel], "removed": [rel], "paths": {rel: いまの道}}。"""
+        files, dup = self._scan(self.collections().get(name) or [])
+        have = {r["rel"]: r for r in self.db.execute("SELECT rel, mtime, size FROM docs WHERE coll=?", (name,))}
+        out = {"added": [], "changed": [], "removed": [], "paths": {}}
+        for key, (path, root) in sorted(files.items()):
+            if key in dup:
+                continue
+            rel = self._rel(path, root)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            if st.st_size > MAX_FILE:
+                continue
+            out["paths"][rel] = path
+            old = have.get(rel)
+            if old is None:
+                out["added"].append(rel)
+            elif abs((old["mtime"] or 0) - st.st_mtime) >= 1e-3 or old["size"] != st.st_size:
+                out["changed"].append(rel)
+        out["removed"] = sorted(set(have) - set(out["paths"]))
+        return out
+
+    def parse_sections(self, path):
+        """索引に入れるときと同じ読み方で、区画を返す。[(見出し, 行, 本文)]"""
+        return hs_doc.read(path, _read_text(path))["sections"]
+
     # ---- 更新 ----
     def _drop_doc(self, doc_id):
         for (sid,) in self.db.execute("SELECT id FROM sec WHERE doc_id=?", (doc_id,)).fetchall():
@@ -110,12 +165,9 @@ class Index:
         roots = self.collections().get(name)
         if roots is None:
             raise KeyError(name)
-        files = {}
-        for r in roots:
-            for p in self._walk(r):
-                files[os.path.normcase(os.path.abspath(p))] = (os.path.abspath(p), r)
-        # 変換前の原本の .md（X.md）は、変換結果（X.md.md）が隣にあるとき、重複なので、索引に入れない
-        dup = {k for k in files if os.path.normcase(files[k][0]) + ".md" in files}
+        if self.missing_roots(name):                 # 開けないときは、何も消さない（索引はそのまま）
+            return {"added": 0, "updated": 0, "unchanged": 0, "removed": 0, "skipped": 0, "total": 0, "unavailable": True}
+        files, dup = self._scan(roots)
         have = {r["path"]: r for r in self.db.execute("SELECT id, path, mtime, size FROM docs WHERE coll=?", (name,))}
         stats = {"added": 0, "updated": 0, "unchanged": 0, "removed": 0, "skipped": 0, "total": len(files) - len(dup)}
         done = 0
@@ -159,7 +211,9 @@ class Index:
                 else:
                     stats["added"] += 1
                 self._add_doc(name, path, root, st, text)
-            if not stats.get("cancelled"):
+            if not stats.get("cancelled") and self.missing_roots(name):     # 更新の途中でフォルダーが開けなくなった: 消さない
+                stats["unavailable"] = True
+            elif not stats.get("cancelled"):
                 for path, old in have.items():          # 消えたもの
                     self._drop_doc(old["id"])
                     stats["removed"] += 1
@@ -307,7 +361,7 @@ class Index:
         self.last_total = len(results)
         self.last_under = 0
         for d in results:
-            d["under"] = len(self.members(d)) - 1            # 下にたたんだ文書の数（選定リストに、いっしょに入る分）
+            d["under"] = len(self.members(d)) - 1            # 下にたたんだ文書の数（テーマに、いっしょに入る分）
             self.last_under += d["under"]
         self.last_folded = sum(len(d.get("quoted_in", ())) for d in results)
         self.last_versions = sum(len(d.get("same_in", ())) for d in results)

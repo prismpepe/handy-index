@@ -1,4 +1,4 @@
-"""「選定リスト」: 対象（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
+"""「テーマ」: 対象（検索の対象）› カテゴリー（任意）› テーマ › 切り取った場所。書き出し（AI 用・原稿用）と、個人情報の伏せ字。
 
 - 抜粋は、文書の場所（相対パス・行・見出し）への参照で持つ。本文は写さない（書き出すときに、索引から読む）。
   索引を作り直しても残る（文書の表とは別の表）。同じ場所を、複数のテーマに入れてよい。
@@ -56,6 +56,40 @@ def name_key(rel):
     return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", t) if p]
 
 
+def anchor_of(text):
+    """区画の目印（本文の冒頭。空白を除く）。行がずれても、同じ区画を見分けるために覚えておく。"""
+    return "".join((text or "").split())[:120]
+
+
+def locate(clip, sections):
+    """テーマの項目が指していた区画を、いまの区画の中から探す。sections: [(見出し, 行, 本文)]。
+    見つかれば (行, 目印)。決められなければ None（推測しない）。"""
+    heading, anchor, line = clip["heading"] or "", clip["anchor"], clip["line"]
+    if not sections:                                             # 本文が空の文書: 文書全体を指す項目は、そのまま
+        return None if heading else (line if line > 0 else 1, "")
+    at = None
+    for s in sections:
+        if at is None or (line > 0 and s[1] <= line):
+            at = s
+    first = sections[0]
+    if not heading and 0 < line <= first[1]:                    # 文書全体を指す項目（言葉を入れずに探して入れたもの）は、先頭のまま
+        return first[1], anchor_of(first[2])
+    if anchor and at[1] == line and anchor_of(at[2]) == anchor:  # 覚えた行の中身が同じなら、そのまま
+        return at[1], anchor
+    cands = [s for s in sections if (s[0] or "") == heading]
+    exact = [s for s in cands if anchor_of(s[2]) == anchor] if anchor else cands
+    found = None
+    if line > 0 and at in exact:
+        found = at
+    elif len(exact) == 1:
+        found = exact[0]
+    elif not exact and len(cands) == 1:          # 見出しは 1 つだけで、本文が直された
+        found = cands[0]
+    elif not heading and line < 0:                               # 「元の文書なし」になっていた、文書全体を指す項目
+        found = first
+    return (found[1], anchor_of(found[2])) if found else None
+
+
 def read_words(path):
     """伏せる語のファイル（.txt / .md）を読む。1 行に「語=代わりの言葉」。# の行は無視し、行頭の - は付いていてもよい。[(語, 代わり)] を返す。"""
     try:
@@ -89,8 +123,10 @@ class Themes:
         self.idx = idx
         self.db = idx.db
         self.db.executescript(_SCHEMA)
-        if "words" not in [r[1] for r in self.db.execute("PRAGMA table_info(clips)")]:
-            self.db.execute("ALTER TABLE clips ADD COLUMN words TEXT")
+        have = [r[1] for r in self.db.execute("PRAGMA table_info(clips)")]
+        for col, decl in (("words", "TEXT"), ("anchor", "TEXT"), ("lost", "INTEGER NOT NULL DEFAULT 0")):
+            if col not in have:
+                self.db.execute("ALTER TABLE clips ADD COLUMN %s %s" % (col, decl))
 
     # ---- テーマ・抜粋 ----
     def themes(self, coll):
@@ -99,7 +135,7 @@ class Themes:
         for t in self.db.execute("SELECT * FROM themes WHERE coll=? ORDER BY category, name", (coll,)).fetchall():
             clips = []
             for c in self.db.execute("SELECT * FROM clips WHERE theme_id=? ORDER BY id", (t["id"],)).fetchall():
-                d = self._doc(coll, c["rel"])
+                d = None if dict(c).get("lost") else self._doc(coll, c["rel"])
                 sec = self._section(d["id"], c["line"]) if d else None
                 clips.append({"id": c["id"], "rel": c["rel"], "heading": c["heading"] or "", "line": c["line"], "note": c["note"] or "",
                               "title": d["title"] if d else c["rel"], "date": self._when(coll, d)[0], "kind": d["kind"] if d else "",
@@ -116,8 +152,10 @@ class Themes:
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO themes (coll, category, name, created) VALUES (?,?,?,?)", (coll, category, theme, now))
             tid = self.db.execute("SELECT id FROM themes WHERE coll=? AND category=? AND name=?", (coll, category, theme)).fetchone()[0]
-            cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words) VALUES (?,?,?,?,?,?,?)",
-                                  (tid, rel, heading, int(line or 1), note, now, json.dumps(list(words or []), ensure_ascii=False)))
+            d = self._doc(coll, rel)
+            sec = self._section(d["id"], int(line or 1)) if d else None
+            cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words, anchor) VALUES (?,?,?,?,?,?,?,?)",
+                                  (tid, rel, heading, int(line or 1), note, now, json.dumps(list(words or []), ensure_ascii=False), anchor_of(sec["text"]) if sec else None))
         return tid, cur.rowcount > 0
 
     def add_clips(self, coll, theme, category, rows, words=None):
@@ -129,41 +167,93 @@ class Themes:
             dup += not ok
         return added, dup
 
-    def relink(self, coll):
-        """索引に見つからない文書の抜粋を、名前が（かっこの中・「 - サイト名」を除いて）同じ文書が 1 つだけあれば、そちらへ付け替える。
-        文書を作り直して、名前が変わったとき（コピペから MHTML に変えたなど）に使う。決められないもの（同じ名前が複数・見つからない）は、触らない。
-        行は、同じ見出しの区画があればそこ、無ければ先頭。{relinked, merged（すでに同じ場所があったので、重ねなかった）, ambiguous, notfound}。"""
-        docs = {}
-        for d in self.db.execute("SELECT id, rel FROM docs WHERE coll=? AND kind <> 'フォルダー'", (coll,)):
-            docs.setdefault(stem_key(d["rel"]), []).append(d)
-        out = {"relinked": 0, "merged": 0, "ambiguous": 0, "notfound": 0}
+    # ---- フォルダーの変化と、テーマの項目 ----
+    def _db_sections(self, coll, rel):
+        d = self._doc(coll, rel)
+        if d is None:
+            return None
+        return [(r["heading"], r["line"], r["text"]) for r in self.db.execute("SELECT heading, line, text FROM sec WHERE doc_id=? ORDER BY ord", (d["id"],))]
+
+    def _clips(self, coll):
+        return self.db.execute("SELECT c.*, t.category AS category, t.name AS theme FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=? ORDER BY c.id", (coll,)).fetchall()
+
+    def remember(self, coll):
+        """目印をまだ持たない項目（以前の版で足したもの）に、いまの索引の目印を付ける。見出しが違う所には付けない。更新の前に呼ぶ。"""
         with self.db:
-            for c in self.db.execute("SELECT c.* FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchall():
-                if self._doc(coll, c["rel"]):
+            for c in self._clips(coll):
+                if c["anchor"] or c["lost"]:
                     continue
-                cand = docs.get(stem_key(c["rel"]), [])
-                if not cand:
-                    out["notfound"] += 1
+                d = self._doc(coll, c["rel"])
+                sec = self._section(d["id"], c["line"]) if d else None
+                if not sec:
                     continue
-                if len(cand) > 1:
-                    out["ambiguous"] += 1
-                    continue
-                d = cand[0]
-                sec = (self.db.execute("SELECT line FROM sec WHERE doc_id=? AND heading=? ORDER BY ord LIMIT 1", (d["id"], c["heading"])).fetchone() if c["heading"] else None) \
-                    or self.db.execute("SELECT line FROM sec WHERE doc_id=? ORDER BY ord LIMIT 1", (d["id"],)).fetchone()
-                line = sec["line"] if sec else 1
-                if self.db.execute("SELECT 1 FROM clips WHERE theme_id=? AND rel=? AND line=?", (c["theme_id"], d["rel"], line)).fetchone():
-                    self.db.execute("DELETE FROM clips WHERE id=?", (c["id"],))
-                    out["merged"] += 1
-                else:
-                    self.db.execute("UPDATE clips SET rel=?, line=? WHERE id=?", (d["rel"], line, c["id"]))
-                    out["relinked"] += 1
+                heading = c["heading"] or ""
+                # 見出しが違っても、その見出しがどこにも無ければ、いま画面に出している中身を正とする
+                if (sec["heading"] or "") == heading or not self.db.execute("SELECT 1 FROM sec WHERE doc_id=? AND IFNULL(heading,'')=?", (d["id"], heading)).fetchone():
+                    self.db.execute("UPDATE clips SET anchor=? WHERE id=?", (anchor_of(sec["text"]), c["id"]))
+
+    def _place_of(self, c, lookup, added):
+        """項目の、変化の後の場所 (rel, 行, 目印)。決められなければ None。lookup(rel) は区画の一覧（文書が無ければ None）。
+        名前が変わった文書は、新しく現れた文書の中に、名前が同じ（更新日・サイト名を除く）ものが 1 つだけあれば、そちら。"""
+        rel = c["rel"]
+        secs = lookup(rel)
+        renamed = secs is None
+        if renamed:
+            cand = [r for r in added if stem_key(r) == stem_key(rel)]
+            if len(cand) != 1:
+                return None
+            rel, secs = cand[0], lookup(cand[0])
+        got = locate(c, secs)
+        if got is None and renamed and secs and 0 < c["line"] <= secs[0][1]:        # 先頭を指していた項目: 題の見出しは、名前と一緒に変わる
+            got = (secs[0][1], anchor_of(secs[0][2]))
+        return (rel,) + got if got else None
+
+    def impact(self, coll, lookup, added):
+        """索引を書き換える前に、影響を調べる。いま見えている項目のうち、{"moved": 場所が自動で直るもの, "lost": 元の場所がなくなるもの}。"""
+        out = {"moved": [], "lost": []}
+        for c in self._clips(coll):
+            if c["lost"] or self._doc(coll, c["rel"]) is None:
+                continue                                    # すでに「元の文書なし」のものは、重ねて知らせない
+            got = self._place_of(c, lookup, added)
+            whole = not c["heading"] and got is not None and got[0] == c["rel"] and c["line"] <= got[1]          # 文書全体を指す項目の行合わせは、知らせない
+            key = "lost" if got is None else "moved" if not whole and (got[0], got[1]) != (c["rel"], c["line"]) else ""
+            if key:
+                out[key].append({"id": c["id"], "theme": ((c["category"] + " › ") if c["category"] else "") + c["theme"], "rel": c["rel"], "heading": c["heading"] or "（先頭）"})
         return out
 
+    def reconcile(self, coll, added, remove=()):
+        """索引を更新した後に、項目の場所を合わせる。remove（項目の id）は、元の場所がなくなっていれば、取り除く。
+        場所が決められない項目は、消さずに「元の文書なし」にする（行は負の番号にして、同じ行に足せるようにする）。"""
+        remove = {int(x) for x in remove}
+        cache = {}
+
+        def lookup(rel):
+            if rel not in cache:
+                cache[rel] = self._db_sections(coll, rel)
+            return cache[rel]
+
+        with self.db:
+            plan = [(c, self._place_of(c, lookup, added)) for c in self._clips(coll)]
+            for c, got in plan:                              # 行の入れ替わりがぶつからないように、動くものは、いったん全部どける
+                if got is None or c["lost"] or (got[0], got[1]) != (c["rel"], c["line"]):
+                    self.db.execute("UPDATE clips SET line=? WHERE id=?", (-c["id"], c["id"]))
+            for c, got in plan:
+                if got is None:
+                    if c["id"] in remove:
+                        self.db.execute("DELETE FROM clips WHERE id=?", (c["id"],))
+                    else:
+                        self.db.execute("UPDATE clips SET lost=1 WHERE id=?", (c["id"],))
+                    continue
+                rel, line, anchor = got
+                if self.db.execute("SELECT 1 FROM clips WHERE theme_id=? AND rel=? AND line=? AND id<>?", (c["theme_id"], rel, line, c["id"])).fetchone():
+                    self.db.execute("DELETE FROM clips WHERE id=?", (c["id"],))        # 同じ場所が 2 つになった: 1 つにする
+                else:
+                    self.db.execute("UPDATE clips SET rel=?, line=?, anchor=?, lost=0 WHERE id=?", (rel, line, anchor, c["id"]))
+
     def summary(self, coll):
-        """この対象の、選定リストの規模（テーマの数・抜粋の数）。"""
+        """この対象の、テーマの規模（テーマの数・テーマに入っている文書の数。clips は、同じ文書の複数の箇所を 1 件と数える）。"""
         t = self.db.execute("SELECT COUNT(*) FROM themes WHERE coll=?", (coll,)).fetchone()[0]
-        c = self.db.execute("SELECT COUNT(*) FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?", (coll,)).fetchone()[0]
+        c = self.db.execute("SELECT COUNT(*) FROM (SELECT DISTINCT c.theme_id, c.rel FROM clips c JOIN themes t ON t.id = c.theme_id WHERE t.coll=?)", (coll,)).fetchone()[0]
         return {"themes": t, "clips": c}
 
     def drop_themes(self, coll):
@@ -212,8 +302,11 @@ class Themes:
                 c = self.db.execute("SELECT * FROM clips WHERE id=?", (cid,)).fetchone()
                 if not c or c["theme_id"] == to_theme_id:
                     continue
-                cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words) VALUES (?,?,?,?,?,?,?)",
-                                      (to_theme_id, c["rel"], c["heading"], c["line"], c["note"], c["added"], c["words"]))
+                line = c["line"]
+                if c["lost"]:                          # 「元の文書なし」の行は、項目ごとの負の番号（コピーは、別の番号にする）
+                    line = min(self.db.execute("SELECT MIN(line) FROM clips").fetchone()[0], 0) - 1
+                cur = self.db.execute("INSERT OR IGNORE INTO clips (theme_id, rel, heading, line, note, added, words, anchor, lost) VALUES (?,?,?,?,?,?,?,?,?)",
+                                      (to_theme_id, c["rel"], c["heading"], line, c["note"], c["added"], c["words"], c["anchor"], c["lost"]))
                 n += cur.rowcount
                 if not copy:
                     self.db.execute("DELETE FROM clips WHERE id=?", (cid,))
@@ -277,33 +370,51 @@ class Themes:
         limit = CLIP_CHARS.get(mode, 800) if mode not in ("list", "draft") else None
         seen = set()                               # 書き出した行（引用の重複を、1 回だけにする）
         head = self._head(coll, fmt, mode)
-        entries, n = [], 0                         # (テーマの見出し, 1 か所の文, 目次の 1 行)。あとで、上限ごとに、パートに詰める
+        entries, n, gone, lost = [], 0, 0, 0       # (テーマの見出し, 1 か所の文, 目次の 1 行, 続きの見出し, 文書の番号)。あとで、上限ごとに、パートに詰める
         for t in themes:
             clips = [self._clip_data(coll, c) for c in self.db.execute("SELECT * FROM clips WHERE theme_id=?", (t["id"],)).fetchall()]
             if order == "name":
                 clips.sort(key=lambda c: (name_key(c["rel"]), c["line"]))               # 文書名（ファイル名）の順。ファイルの日付が、発行の順とは限らないとき
             elif order != "added":
                 clips.sort(key=lambda c: (c["date"] or "9999", c["rel"], c["line"]))          # 古い順（元のメールが先 → 引用が省ける）
-            th = self._theme_head(t, fmt, len(clips))
-            if not clips:
-                entries.append((th, "", ""))
+            docs = {}                                  # 文書 1 件にまとめる（並びは、その文書の最初の箇所の位置）
             for c in clips:
+                docs.setdefault(c["rel"], []).append(c)
+            groups = []
+            for places in docs.values():
+                here = sorted((c for c in places if not c["missing"]), key=lambda c: c["line"])        # 元の場所が無い箇所は入れず、件数を書く
+                if here:
+                    groups.append(here)
+                    lost += len(places) - len(here)
+                else:
+                    gone += 1
+            th = self._theme_head(t, fmt, len(groups))
+            if not groups:
+                entries.append((th, "", "", "", 0))
+            for places in groups:
                 n += 1
-                text = masker.apply(self._format(c, n, fmt, mode, limit, seen, masker), True)
-                toc = "" if (fmt != "ai" or mode == "list") else "%d. [%s%s](#clip-%d)\n" % (n, self._plain(c["title"]), ("（" + (c["date"] or "")[:10] + "）") if c["date"] else "", n)
-                entries.append((th, text, masker.apply(toc, False) if toc else ""))
+                first = places[0]
+                title = self._plain(first["title"])
+                toc = "" if (fmt != "ai" or mode == "list") else "%d. [%s%s](#clip-%d)\n" % (n, title, ("（" + (first["date"] or "")[:10] + "）") if first["date"] else "", n)
+                for k, text in enumerate(self._format(places, n, fmt, mode, limit, seen, masker)):
+                    entries.append((th, masker.apply(text, True), masker.apply(toc, False) if toc and not k else "",
+                                    masker.apply("### [%d] %s（続き）\n\n" % (n, title), True) if k and fmt == "ai" else "", n))
         parts, cur, cur_th, used, count, omitted = [], [], None, len(head), 0, 0
-        for th, text, toc in entries:
+        done = set()
+        for th, text, toc, cont, num in entries:
             add = (th if th != cur_th else "") + text
             if cap is not None and cur and used + len(add) + len(toc) > cap:
                 if not split:
                     omitted += 1
                     continue
                 parts.append(cur); cur, cur_th, used = [], None, len(head)
+                text = cont + text                                                  # 文書の途中でパートが変わるときは、見出しを付け直す
                 add = th + text
             if cap is not None and not cur and len(head) + len(add) > cap:          # 1 か所だけで、上限を超えるときは、切り詰める
                 add = add[:max(200, cap - len(head) - 40)] + "\n\n…（長いので、ここまで）\n\n"
-            cur.append((add, toc)); cur_th = th; used += len(add) + len(toc); count += bool(text)
+            cur.append((add, toc)); cur_th = th; used += len(add) + len(toc)
+            if text and num not in done:
+                done.add(num); count += 1
         if cur or not parts:
             parts.append(cur)
         k = len(parts)
@@ -314,9 +425,13 @@ class Themes:
             tx = head + ("（パート %d / %d）\n\n" % (i, k) if k > 1 else "") + (("## 目次\n\n" + tocs + "\n") if tocs else "") + body
             if omitted and i == k:
                 tx += "\n（ほか %d 件は、文字数の上限のため、入っていません）\n" % omitted
+            if gone and i == k:
+                tx += "\n（ほか %d 件は、元の文書がないため、入っていません）\n" % gone
+            if lost and i == k:
+                tx += "\n（%d か所は、元の場所がないため、入っていません）\n" % lost
             texts.append(tx)
         report = masker.report()
-        return {"text": texts[0], "parts": texts, "count": count, "omitted": omitted, "report": report,
+        return {"text": texts[0], "parts": texts, "count": count, "omitted": omitted, "gone": gone, "lost": lost, "report": report,
                 "warning": ("名前など、パターンで見つけられないものは、伏せていません。登録した語だけを、置き換えています。" if mask.get("on") else "")}
 
     # ---- 内部 ----
@@ -335,7 +450,7 @@ class Themes:
             return ""
         how = "1 件ずつの一覧" if mode == "list" else "検索した語のある文を抜き出した要点（語は **強調**）"
         guide = "番号つきの 1 行が 1 件です。" if mode == "list" else "「### [番号]」の見出しが、1 件の始まりです（目次の項目から、そこへ飛べます）。"
-        return "# 文書目録（対象: %s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
+        return "# 文書目録（%s）\n\n%sです。%s「出典」のリンクから、元の文書を開けます。全文は、その文書で読めます。\n\n" % (coll, how, guide)
 
     @staticmethod
     def _theme_head(t, fmt, n=0):
@@ -365,7 +480,7 @@ class Themes:
         return r or self.db.execute("SELECT * FROM sec WHERE doc_id=? AND line<=? ORDER BY line DESC LIMIT 1", (doc_id, line)).fetchone()
 
     def _clip_data(self, coll, c):
-        d = self._doc(coll, c["rel"])
+        d = None if dict(c).get("lost") else self._doc(coll, c["rel"])
         sec = self._section(d["id"], c["line"]) if d else None
         try:
             words = json.loads(c["words"] or "[]")
@@ -490,29 +605,42 @@ class Themes:
         u = re.sub(r"^\s*(?:(?:[-*+](?=\s)|[・●○■□▪▫◆◇▶▷]|\d+[.)．）](?=\s)|#{1,6}(?=\s)|>)+\s*)+", "", u.strip())
         return re.sub(r"\s+", " ", u).strip()
 
-    def _format(self, c, n, fmt, mode, limit, seen, masker):
-        date = (c["date"] or "")[:10]
-        if c["missing"]:
-            return '### <a id="clip-%d"></a>[%d] %s\n\n- （元の文書が、索引に見つかりません）\n\n' % (n, n, self._plain(c["title"]))
-        src = self._src(c, masker)
-        c = dict(c, base="" if masker.on or not c["path"] else os.path.dirname(c["path"]))
+    def _format(self, places, n, fmt, mode, limit, seen, masker):
+        """文書 1 件分（places: 同じ文書の箇所）を、文のかたまりの並びで返す。2 つ目からは、パートを分けられる。"""
+        first = places[0]
+        date = (first["date"] or "")[:10]
+        many = len(places) > 1
+        src = self._src(dict(first, heading="") if many else first, masker)
+        places = [dict(c, base="" if masker.on or not c["path"] else os.path.dirname(c["path"])) for c in places]
+        title = self._plain(first["title"])
+        label = lambda c: self._plain(c["heading"] or "（先頭）")
         if fmt == "draft":
-            body = "\n".join(self._lines_draft(c, seen))
-            quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
-            note = ("\n\nメモ: " + c["note"]) if c["note"] else ""
-            return "### %s\n\n%s\n\n出典: %s%s\n\n" % (self._plain(c["title"]) + (("　" + date) if date else ""), quote, src, note)
-        who = masker.who(c["from"]) if c["from"] else ""
-        meta = " ／ ".join(x for x in (("日付: " + date) if date else "", ("差出人: " + who) if who else "", "種類: " + c["kind"] if c["kind"] else "", ("場所: " + masker.apply(self._plain(c["place"]))) if c.get("place") else "") if x)
+            out = []
+            for k, c in enumerate(places):
+                body = "\n".join(self._lines_draft(c, seen))
+                quote = "\n".join("> " + l if l.strip() else ">" for l in body.split("\n"))
+                text = "### %s\n\n" % (title + (("　" + date) if date else "")) if not k else ""
+                text += quote + "\n\n"
+                if k == len(places) - 1:
+                    notes = "".join("\n\nメモ: " + p["note"] for p in places if p["note"])
+                    text += "出典: %s%s\n\n" % (src, notes)
+                out.append(text)
+            return out
+        who = masker.who(first["from"]) if first["from"] else ""
+        meta = " ／ ".join(x for x in (("日付: " + date) if date else "", ("差出人: " + who) if who else "", "種類: " + first["kind"] if first["kind"] else "", ("場所: " + masker.apply(self._plain(first["place"]))) if first.get("place") else "") if x)
         if mode == "list":
-            ex, more = self._excerpt(c, seen, 70)
-            first = self._clean(ex[0]) if ex else ""
-            return "%d. **%s**　%s　%s%s　出典: %s\n" % (n, self._plain(c["title"]), date, ("（" + who + "）") if who else "", (" — " + first) if first else "", src)
-        ex, more = self._excerpt(c, seen, limit if limit is not None else 10 ** 6)
-        items = [self._clean(u) for u in ex]
-        items = [u for u in items if u]
-        body = "\n".join("- " + u for u in items) if items else "- （本文なし）"
-        tail = "\n- …（ほかの内容は、出典で）" if more else ""
-        return '### <a id="clip-%d"></a>[%d] %s\n\n%s\n\n**出典**: %s\n\n**要点**\n\n%s%s\n\n' % (n, n, self._plain(c["title"]), meta, src, body, tail)
+            ex, more = self._excerpt(first, seen, 70)
+            head = self._clean(ex[0]) if ex else ""
+            return ["%d. **%s**　%s　%s%s　出典: %s\n" % (n, title, date, ("（" + who + "）") if who else "", (" — " + head) if head else "", src)]
+        out = []
+        for k, c in enumerate(places):
+            ex, more = self._excerpt(c, seen, limit if limit is not None else 10 ** 6)
+            items = [u for u in (self._clean(u) for u in ex) if u]
+            body = "\n".join("- " + u for u in items) if items else "- （本文なし）"
+            tail = "\n- …（ほかの内容は、出典で）" if more else ""
+            text = '### <a id="clip-%d"></a>[%d] %s\n\n%s\n\n**出典**: %s\n\n' % (n, n, title, meta, src) if not k else ""
+            out.append(text + "**要点**%s\n\n%s%s\n\n" % ("（%s）" % label(c) if many else "", body, tail))
+        return out
 
     def _lines_draft(self, c, seen):
         """原稿用: 本文を、そのまま（見出しの行だけ除く）。"""
