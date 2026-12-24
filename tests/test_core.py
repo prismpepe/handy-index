@@ -634,3 +634,30 @@ def test_リンク先のパスやURLは_検索にも抜き書きにも出ない(
     assert not idx.search("理事会", coll="c") and not idx.search("secretword", coll="c")
     r = idx.search("戦史", coll="c")
     assert len(r) == 1 and "example.com" not in r[0]["snippet"] and "戦史" in r[0]["snippet"]
+
+
+def test_階層で表示のときは_フォルダー名でも当たり_フォルダーの文書はたたまない(tmp_path):
+    idx = _月違いの見本(tmp_path)
+    assert idx.search("2025", coll="c") != [] and [d["title"] for d in idx.search("修繕", coll="c")] == ["修繕計画"]
+    r = idx.search("入出金", coll="c", thread=True, tree=True)
+    assert len(r) == 3 and not any(d.get("series") or d.get("same_in") for d in r)      # 月ごとの 3 件が、それぞれの場所に出る
+    assert len(idx.search("入出金", coll="c", thread=True)) == 1                        # 平らな一覧では、まとめる
+    assert len(idx.search("管理", coll="c")) == 3
+    assert len(idx.search("管理", coll="c", tree=True)) == 4
+    assert [d["title"] for d in idx.search("修繕 予定", coll="c", tree=True)] == ["修繕計画"]
+
+
+def test_版5の索引は_対象を残して作り直せる(tmp_path):
+    import sqlite3
+    db = str(tmp_path / "i.db")
+    hs_index.Index(db).close()
+    c = sqlite3.connect(db)
+    c.executescript("DROP TABLE fts; CREATE VIRTUAL TABLE fts USING fts5(heading, body, tokenize='unicode61'); UPDATE meta SET v='5' WHERE k='ver';")
+    c.close()
+    root = tmp_path / "d"
+    root.mkdir()
+    (root / "a.md").write_text("# 甲\n\n修繕の件。\n", encoding="utf-8")
+    idx = hs_index.Index(db)
+    idx.set_collection("c", [str(root)]); idx.update("c")
+    assert len(idx.search("修繕", coll="c")) == 1 and len(idx.search("修繕", coll="c", tree=True)) == 1
+    idx.close()

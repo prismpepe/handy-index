@@ -301,7 +301,7 @@ class Api:
             date_from=p.get("date_from") or None, date_to=p.get("date_to") or None, sender=p.get("sender") or None,
             scope=("none" if not (p.get("main") or p.get("attach")) else "main" if not p.get("attach") else "attach" if not p.get("main") else None), unsearchable_only=bool(p.get("unsearchable")),
             folder=p.get("folder") or None, place=p.get("place") or None, order=p.get("order") or "relevance", limit=limit, regex=bool(p.get("regex")), case=bool(p.get("case")), offset=offset,
-            fold=p.get("fold") is not False, thread=bool(p.get("thread")), loose=p.get("loose") is not False)
+            fold=p.get("fold") is not False, thread=bool(p.get("thread")), loose=p.get("loose") is not False, tree=bool(p.get("tree")))
 
     def search(self, params):
         p = params if isinstance(params, dict) else {}

@@ -15,7 +15,7 @@ import hs_query
 import hs_text
 
 MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
-SCHEMA_VERSION = 5          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
+SCHEMA_VERSION = 6          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -28,7 +28,7 @@ CREATE INDEX IF NOT EXISTS docs_coll ON docs (coll);
 CREATE TABLE IF NOT EXISTS sec (id INTEGER PRIMARY KEY, doc_id INTEGER NOT NULL, ord INTEGER, heading TEXT, line INTEGER, text TEXT);
 CREATE INDEX IF NOT EXISTS sec_doc ON sec (doc_id);
 CREATE TABLE IF NOT EXISTS skipped (coll TEXT, path TEXT, reason TEXT, PRIMARY KEY (coll, path));
-CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(heading, body, tokenize='unicode61 remove_diacritics 0');
+CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(heading, body, folder, tokenize='unicode61 remove_diacritics 0');
 """
 
 
@@ -66,7 +66,8 @@ class Index:
         row = self.db.execute("SELECT v FROM meta WHERE k='ver'").fetchone()
         if row is None or row[0] != str(SCHEMA_VERSION):
             with self.db:
-                self.db.executescript("DELETE FROM fts; DELETE FROM sec; DELETE FROM docs; DELETE FROM skipped;")
+                self.db.executescript("DROP TABLE fts; DELETE FROM sec; DELETE FROM docs; DELETE FROM skipped;")         # fts は、列が変わることがあるので、作り直す
+                self.db.executescript(_SCHEMA)
                 self.db.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('ver', ?)", (str(SCHEMA_VERSION),))
 
     def close(self):
@@ -191,8 +192,9 @@ class Index:
             c = self.db.execute("INSERT INTO sec (doc_id, ord, heading, line, text) VALUES (?,?,?,?,?)", (doc_id, k, heading, line, body))
             # 題とファイル名も、最初の区画の見出しに足して、題・ファイル名で見つかるようにする（Editor / Viewer の一覧の検索と同じ）
             stem = os.path.basename(path)[:-3]
-            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem) if x))      # フォルダーの名前は入れない（絞るのは「場所」）
-            self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(hs_text.drop_link_targets(h)), hs_text.index_text(hs_text.drop_link_targets(body))))
+            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem) if x))      # フォルダーの名前は、別の列（階層で表示のときだけ探す）
+            self.db.execute("INSERT INTO fts (rowid, heading, body, folder) VALUES (?,?,?,?)", (c.lastrowid, hs_text.index_text(hs_text.drop_link_targets(h)), hs_text.index_text(hs_text.drop_link_targets(body)),
+                                                                                   hs_text.index_text(org.get("container")) if in_folder and not k else ""))
 
     # ---- 検索 ----
     def skipped(self, coll=None):
@@ -207,8 +209,9 @@ class Index:
                 "att_no_md": sum(1 for (j,) in self.db.execute("SELECT attachments FROM docs WHERE kind='メール'" + (" AND coll=?" if coll else ""), a) if any(not x.get("md") for x in json.loads(j or "[]")))}
 
     def search(self, query, coll=None, kinds=None, date_from=None, date_to=None, sender=None, scope=None,
-               unsearchable_only=False, folder=None, place=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False, loose=True):
-        """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。"""
+               unsearchable_only=False, folder=None, place=None, order="relevance", limit=100, regex=False, case=False, offset=0, fold=True, thread=False, loose=True, tree=False):
+        """文書ごとにまとめた結果の一覧（辞書）。query が空で、unsearchable_only などの絞り込みだけでも使える。
+        tree（階層で表示）: フォルダーの名前も探し、フォルダーの文書は、ほかの文書の下にたたまない（どのフォルダーにあるかが分かるように）。"""
         rx = None
         if regex and query.strip():
             try:
@@ -218,6 +221,8 @@ class Index:
             expr, shown = "", []
         else:
             expr, shown = hs_query.parse(query)
+            if expr and not tree:
+                expr = "{heading body} : " + expr
         where, args = [], []
         if coll:
             where.append("d.coll=?"); args.append(coll)
@@ -257,6 +262,9 @@ class Index:
                 m = rx.search(r["text"] or "")
                 if not m and r["ord"] == 0 and r["doc_id"] not in seen:
                     m = rx.search(os.path.basename(r["path"])) or rx.search(r["title"] or "")      # ファイル名・題でも探す（Editor / Viewer の一覧の検索と同じ）
+                    org = json.loads(r["origin"] or "{}") or {}
+                    if not m and tree and org.get("via") == "フォルダー":
+                        m = rx.search(org.get("container") or "")
                 if not m:
                     continue
                 if r["doc_id"] in seen:
@@ -270,7 +278,7 @@ class Index:
         elif expr:
             rows = self.db.execute(
                 "SELECT d.id AS doc_id, d.path, d.rel, d.kind, d.title, d.date, d.mail_from, d.has_attach, d.unsearchable, d.origin, d.coll, d.attachments,"
-                " s.heading, s.line, s.text, bm25(fts, 6.0, 1.0) AS score"
+                " s.heading, s.line, s.text, bm25(fts, 6.0, 1.0, 1.0) AS score"
                 " FROM fts JOIN sec s ON s.id = fts.rowid JOIN docs d ON d.id = s.doc_id"
                 " WHERE fts MATCH ?" + cond + " ORDER BY score LIMIT 4000", [expr] + args).fetchall()
             seen = {}
@@ -287,6 +295,9 @@ class Index:
             results = [dict(self._result(r, []), more=0) for r in rows]
         if not expr and rx is None and order == "relevance":
             order = "newest"                                  # 語が無い（すべて表示）ときは、関連の強さが無いので、新しい順
+        if tree:
+            for d in results:
+                d["placed"] = d["origin"].get("via") == "フォルダー"
         if fold:
             results = self._fold_quotes(results)
         self.last_threaded = 0
@@ -328,7 +339,7 @@ class Index:
         代表は、いちばん強く一致したメール（強さが同じなら、古いほう）。ほかは「thread」に、日付順に入れる（消さない）。"""
         groups = {}
         for d in results:
-            if d["kind"] != "メール" or d["is_att_hint"] or not d["title"]:
+            if d["kind"] != "メール" or d["is_att_hint"] or not d["title"] or d.get("placed"):
                 continue
             subject = self._RE_PREFIX.sub("", d["title"])
             k = hs_text.loose(subject) if loose else re.sub(r"\s+", "", subject).lower()
@@ -372,7 +383,7 @@ class Index:
         代表は、いちばん新しい文書。ほかは「series」に、新しい順に入れる（消さない）。"""
         groups = {}
         for d in results:
-            if d["kind"] in ("メール", "フォルダー") or d["is_att_hint"]:
+            if d["kind"] in ("メール", "フォルダー") or d["is_att_hint"] or d.get("placed"):
                 continue
             k = self.series_key(d["title"], loose)
             if k:
@@ -395,7 +406,7 @@ class Index:
         無ければいちばん古いメール）の「quoted_in」に入れ、一覧からは外す（文書は消さない。画面で、開いて見られる）。"""
         groups = {}
         for d in results:
-            if d["key"] and not d["is_att_hint"]:
+            if d["key"] and not d["is_att_hint"] and not d.get("placed"):
                 groups.setdefault(d["key"], []).append(d)
         folded = set()
         for key, ds in groups.items():
@@ -410,7 +421,7 @@ class Index:
         vgroups = {}
         for d in results:
             vk = d["key"] or ("h:" + d["hkey"] if d.get("hkey") else "")
-            if id(d) not in folded and vk and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール":
+            if id(d) not in folded and vk and not d["quoted"] and not d["is_att_hint"] and d["kind"] != "メール" and not d.get("placed"):
                 # 版違いと言えるのは、名前（番号・日付を除く）も同じもの。どの文書にもある行（分類のリンクなど）で、別の文書をまとめない
                 vgroups.setdefault((vk, cls.series_key(d["title"], short=True) or d["title"]), []).append(d)
         for ds in vgroups.values():
