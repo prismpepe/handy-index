@@ -1,37 +1,49 @@
-# Handy Index — 変換した文書・メールを、まとめて全文検索する
+# Handy Index — たくさんの文書を、言葉で探す
 
-[Handy Convert](https://github.com/prismpepe/handy-convert) で Markdown にした、文書・メール・添付ファイルを、**まとめて全文検索する** Windows アプリです（開発中・未公開）。
+Windows 用のアプリです。[Handy Convert](https://github.com/prismpepe/handy-convert) で Markdown にした文書やメールを、まとめて検索します。
+見つけた文書は、テーマごとに集めて、1 つの一覧（文書目録）にできます。
 
-Python と pywebview で作り（Microsoft Edge の WebView2 の中で動きます）、**通信しません**。索引は、このパソコンの中だけに置き、検索の対象のフォルダーには、何も書きません。
+- インターネットには接続しません。
+- あなたの文書は書き換えません。
 
-姉妹アプリ: [Handy Convert](https://github.com/prismpepe/handy-convert)・[Handy Markdown Editor](https://github.com/prismpepe/handy-markdown-editor)・[Handy Markdown Viewer](https://github.com/prismpepe/handy-markdown-viewer)
+![検索の画面](docs/images/HandyIndex-search.png)
 
-## 方針
+## できること
 
-- **入れた語を、書き換えない。** 似た語・言い換えで、探さない（正規表現は、選んだときだけ）。
-- **見つからない理由を、隠さない。** 索引に入れなかったもの、文字が取れていない書類を、一覧にできる。
-- **元のファイルを書き換えない。** 元の文書（Word・PDF・メールなど）は、そのまま開く。
-- **OCR・意味検索・AI による回答は、しない。**
+- 言葉で探す（両方を含む・どちらか・含まない・語句のとおり）
+- 種類・期間・差出人・フォルダーで絞る
+- 返信のメールや毎月の報告書を、1 件にまとめて表示する
+- 見つけた文書から、元のファイル（PDF・Word など）を開く
+- 文書をテーマごとに集めて、AI に渡す形や原稿の形で書き出す（個人情報を伏せられます）
 
-## 主な機能
+![集めた文書を書き出す画面](docs/images/HandyIndex-list.png)
 
-| | |
-| --- | --- |
-| 検索 | AND / OR / 除外 / 語句、正規表現。日本語は 2 文字ずつの索引で、1 文字の語も引ける |
-| 絞り込み | 種類・期間・差出人・元文書/添付文書・検索できない書類。並びは、関連の強い順・日付順 |
-| まとめて見る | 引用の重複をたたむ。件名（やり取り）で、1 件にまとめる |
-| 結果から | 元の文書・Viewer・Editor（一致した行で）を開く |
-| 選定リスト・文書目録 | 結果をテーマごとに集めて（選定リスト）、AI に渡す形（目次・出典リンク・要点）／ ブログの原稿の形の「文書目録」として書き出す。個人情報の伏せ字つき |
-| コマンドライン | `HandyIndex.exe --search 語 --out 結果.json` で、結果を JSON で受け取る |
+## 使い方
 
-使い方は、[取扱説明書](docs/取扱説明書.md)、変更の経緯は、[更新履歴](docs/更新履歴.md) を見てください。
+1. [Releases](https://github.com/prismpepe/handy-index/releases) から `HandyIndex.exe` を取得して開きます（インストール不要）。
+2. 「対象・索引」で、Markdown が入っているフォルダーを登録します。
+3. 「検索」で言葉を入れて探します。
 
-## 動かす・作る
+くわしくは [使い方の説明書](docs/取扱説明書.md) を見てください。変更点は [更新履歴](docs/更新履歴.md) です。
 
+## アンインストール
+
+`HandyIndex.exe` を削除し、データのフォルダー `%APPDATA%\HandyIndex\`（索引のデータベース・選定リスト・設定）も削除します。レジストリには何も書きません。くわしくは [説明書](docs/取扱説明書.md) の「アンインストール」を見てください。
+
+## 姉妹アプリ
+
+[Handy Convert](https://github.com/prismpepe/handy-convert)（文書を Markdown にする）・[Handy Markdown Viewer](https://github.com/prismpepe/handy-markdown-viewer)・[Handy Markdown Editor](https://github.com/prismpepe/handy-markdown-editor)
+
+## 作る（開発者向け）
+
+[Handy Core](https://github.com/prismpepe/handy-core) と Handy Convert を、このフォルダーの隣に置きます。開発には Handy Convert の仮想環境（`..\HandyConvert\.venv`）を使います。
+
+```powershell
+.\build.cmd      # 試験をして dist\HandyIndex.exe を作る
 ```
-..\HandyConvert\.venv\Scripts\python handy_search.py       # 開発中の起動
-..\HandyConvert\.venv\Scripts\python -m pytest -q          # 試験
-build.cmd                                                  # 試験を通してから、dist\HandyIndex.exe を作る
+
+```powershell
+.\release.cmd    # 配布用の zip も作る
 ```
 
-ライセンス: MIT
+ライセンスは MIT です。使っている部品は `THIRD_PARTY_NOTICES.md` を見てください。
