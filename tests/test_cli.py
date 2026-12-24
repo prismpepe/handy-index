@@ -41,7 +41,7 @@ def test_絞り込みと_points_を出さない指定(tmp_path):
 def test_誤りは_error_と終了コード(tmp_path):
     idx, _ = setup(tmp_path)
     assert run(idx, "--search", "排水管", "--coll", "無い")[1] == 2
-    d, code = run(idx, "--search", "管")                                   # 日本語 1 文字
+    d, code = run(idx, "--search=-管")                                  # 除外の語だけ
     assert code == 2 and "error" in d
     import hs_index
     d, code = run(hs_index.Index(":memory:"), "--search", "x")

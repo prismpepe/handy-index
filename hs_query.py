@@ -1,7 +1,7 @@
 """検索の入力を、FTS5 の式にする。
 
 書き方: 空白区切りの語は AND / `OR` / `-語`（除外）/ `"語句"`（フレーズ）。
-日本語は 2 文字以上（1 文字の語は、案内を出して、受け付けない）。英数字は 1 文字から。
+日本語は 1 文字から（「第25期」のように、数字で区切られた 1 文字もそのまま探せる）。
 """
 import re
 
@@ -15,14 +15,14 @@ class QueryError(ValueError):
 
 
 def _phrase(raw):
-    """語・語句 1 つを、FTS5 のフレーズ（"語 語"）にする。語が無ければ None。1 文字の日本語は、QueryError。"""
-    toks = hs_text.tokens(raw)
+    """語・語句 1 つを、FTS5 のフレーズ（"語 語"）にする。語が無ければ None。"""
+    toks = hs_text.tokens(raw, tail=True)             # 索引と同じ分け方（途中の日本語の並びは、そこで終わる）
     if not toks:
         return None
-    for t in toks:
-        if len(t) == 1 and hs_text._is_cjk(t):
-            raise QueryError("日本語の語は、2 文字以上で入力してください（「%s」）。" % raw)
-    return '"%s"' % " ".join(toks).replace('"', '""')
+    if len(toks) > 1 and len(toks[-2]) == 2 and hs_text._is_cjk(toks[-1]) and toks[-2][1] == toks[-1]:
+        toks.pop()                                    # 語の終わりは、文書のほうが続いていてもよい
+    star = "*" if len(toks[-1]) == 1 and hs_text._is_cjk(toks[-1]) else ""       # 1 文字で終わるときは、その字で始まる 2 文字にも当てる
+    return '"%s"%s' % (" ".join(toks).replace('"', '""'), star)
 
 
 def parse(q):

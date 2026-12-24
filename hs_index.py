@@ -15,7 +15,7 @@ import hs_query
 import hs_text
 
 MAX_FILE = 5 * 1024 * 1024          # 1 ファイルの上限（超えたら、索引に入れない）
-SCHEMA_VERSION = 4          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
+SCHEMA_VERSION = 5          # 索引の作り方を変えたら上げる（起動時に、文書の索引だけを作り直しの対象にする。対象のフォルダーの設定は残す）
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -191,8 +191,8 @@ class Index:
             c = self.db.execute("INSERT INTO sec (doc_id, ord, heading, line, text) VALUES (?,?,?,?,?)", (doc_id, k, heading, line, body))
             # 題とファイル名も、最初の区画の見出しに足して、題・ファイル名で見つかるようにする（Editor / Viewer の一覧の検索と同じ）
             stem = os.path.basename(path)[:-3]
-            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem, org.get("container") if in_folder else "") if x))      # フォルダーの中の文書は、フォルダーの名前でも見つかる
-            self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(h), hs_text.index_text(body)))
+            h = heading if k else " ".join(dict.fromkeys(x for x in (info["title"], heading, stem) if x))      # フォルダーの名前は入れない（絞るのは「場所」）
+            self.db.execute("INSERT INTO fts (rowid, heading, body) VALUES (?,?,?)", (c.lastrowid, hs_text.index_text(hs_text.drop_link_targets(h)), hs_text.index_text(hs_text.drop_link_targets(body))))
 
     # ---- 検索 ----
     def skipped(self, coll=None):
@@ -497,7 +497,7 @@ def hit_line(text, words):
     if not text or not ws:
         return {"quoted": False, "key": "", "hkey": ""}
     hkey = ""
-    for line in text.split("\n"):
+    for line in hs_text.drop_link_targets(text).split("\n"):
         t = line.lstrip()
         if t.startswith("#") and not hkey and any(w in hs_text.normalize(line) for w in ws):
             k = "".join(hs_text.normalize(line.lstrip("# \t")).split())
@@ -513,7 +513,7 @@ def hit_line(text, words):
 
 def snippet(text, words, width=60):
     """区画の本文から、最初に見つかった語の前後を切り出す（語は、正規化して探す。全角半角・大小は区別しない）。"""
-    text = text or ""
+    text = hs_text.drop_link_targets(text)
     if not text:
         return ""
     norm, idx = [], []

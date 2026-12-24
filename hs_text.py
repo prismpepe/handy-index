@@ -4,6 +4,7 @@
 - 英数字（日本語以外の文字）の並びは、1 語。
 - ひらがな・カタカナ・漢字の並びは、2 文字ずつの重なりに分ける（修繕積立金 → 修繕 繕積 積立 立金）。1 文字だけの並びは、そのまま。
 - それ以外（記号・空白・句読点）は、区切り。
+- 索引には、日本語の並びの最後の 1 文字も入れる。1 文字の語は、前方一致で引ける（第25期 の「第」「期」も当たる）。
 FTS5 の unicode61 に、空白で区切って渡す。検索の語も、同じ分け方をして、フレーズとして引く。
 """
 import re
@@ -26,8 +27,8 @@ def _is_cjk(ch):
     return bool(_CJK.match(ch))
 
 
-def tokens(text, normalized=False):
-    """正規化して、語（英数字の並び・日本語の 2 文字）の一覧にする。"""
+def tokens(text, normalized=False, tail=False):
+    """正規化して、語（英数字の並び・日本語の 2 文字）の一覧にする。tail: 日本語の並びの最後の 1 文字も足す（1 文字でも引けるように）。"""
     s = text if normalized else normalize(text)
     out = []
     i, n = 0, len(s)
@@ -42,6 +43,8 @@ def tokens(text, normalized=False):
                 out.append(run)
             else:
                 out.extend(run[k:k + 2] for k in range(len(run) - 1))
+                if tail:
+                    out.append(run[-1])
             i = j
         elif ch.isalnum():
             j = i
@@ -56,5 +59,13 @@ def tokens(text, normalized=False):
 
 def index_text(text):
     """索引に入れる文字列（語を空白で区切ったもの）。"""
-    return " ".join(tokens(text))
+    return " ".join(tokens(text, tail=True))
+
+
+_LINK = re.compile(r"!?\[((?:[^\[\]\n]|\[[^\[\]\n]*\])*)\]\((?:<[^>\n]*>|(?:[^()\n]|\([^()\n]*\))*)\)")
+
+
+def drop_link_targets(text):
+    """Markdown のリンクを、見える文字だけにする（リンク先の URL・パスは、検索にも抜き書きにも出さない）。"""
+    return _LINK.sub(r"\1", text or "")
 

@@ -102,10 +102,11 @@ def test_検索の式_AND_OR_除外_フレーズ():
     assert hs_query.parse("修繕 総会")[0] == '(("修繕" AND "総会"))'
     assert hs_query.parse("修繕 OR 総会")[0] == '(("修繕") OR ("総会"))'
     assert hs_query.parse('修繕 -ゴミ')[0] == '(("修繕")) NOT ("ゴミ")'
-    assert hs_query.parse('"積立金 残高"')[0] == '(("積立 立金 残高"))'                 # 空白は、語の区切り（語のあいだの空白を、無いものにはしない）
+    assert hs_query.parse('"積立金 残高"')[0] == '(("積立 立金 金 残高"))'                 # 空白は、語の区切り（語のあいだの空白を、無いものにはしない）
     assert hs_query.parse("") == ("", [])
-    with pytest.raises(hs_query.QueryError):
-        hs_query.parse("管")                                                   # 1 文字の日本語は、案内して、受け付けない
+    assert hs_query.parse("管")[0] == '(("管"*))'                                # 1 文字は、前方一致
+    assert hs_query.parse("第２５期")[0] == '(("第 25 期"*))'
+    assert hs_query.parse("修繕25")[0] == '(("修繕 繕 25"))'
     with pytest.raises(hs_query.QueryError):
         hs_query.parse("-ゴミ")
     assert hs_query.parse("a")[0] == '(("a"))'                                 # 英数字は 1 文字から
@@ -544,11 +545,11 @@ def _フォルダー変換の見本(tmp_path):
     return idx
 
 
-def test_フォルダー変換_目次は結果に並べず_フォルダー名でも見つかり_同じフォルダーが続き_日付は原本(tmp_path):
+def test_フォルダー変換_目次は結果に並べず_フォルダー名では当たらず_同じフォルダーが続き_日付は原本(tmp_path):
     idx = _フォルダー変換の見本(tmp_path)
     r = idx.search("議事録", coll="c", fold=False, order="relevance")
     assert all(d["kind"] != "フォルダー" for d in r)                         # 目次（案内役）は、並べない
-    assert sorted(d["title"] for d in r) == sorted(["第1回", "第2回", "案内"])      # フォルダー「議事録」の中の 2 件と、本文に語のある 1 件
+    assert [d["title"] for d in r] == ["案内"]                                 # フォルダー「議事録」の中でも、本文に語の無いものは出ない
     assert all(d["date"] == hs_index._iso(1700000000) for d in r)               # 日付は、変換した日でなく、原本の更新日
     assert {d["title"] for d in idx.search("議事録", coll="c", kinds=["フォルダー"], fold=False)} == {"管理", "議事録"}       # 種類で選べば、目次も出る
     assert len(idx.search("", coll="c", fold=False)) == 3                    # すべて表示でも、目次は並べない
@@ -618,3 +619,18 @@ def test_まとめて足すと_下にたたんだ版も入り_代表を外すと
     rep = next(d for d in run({}, 100, 0) if d.get("same_in"))
     handy_search.Api.theme_add_search(api, "c", "外す", "", {"q": "ダークモード"}, excluded=[rep["doc_id"]])
     assert [len(t["clips"]) for t in th.themes("c") if t["name"] == "外す"] == [1]
+
+
+def test_1文字と数字まじりの語は_文字の並びのとおりに当たる(tmp_path):
+    idx, _ = _版(tmp_path, {"a.md": "# 甲\n\n第２５期予算の件。\n", "b.md": "# 乙\n\n本年第25期の印を押す。\n", "c.md": "# 丙\n\n第24期の修繕25件。\n"})
+    find = lambda q: sorted(d["rel"] for d in idx.search(q, coll="c", fold=False))
+    assert find("第25期") == ["a.md", "b.md"] and find("25期予算") == ["a.md"]
+    assert find("印") == ["b.md"] and find("件") == ["a.md", "c.md"] and find("修繕25") == ["c.md"]
+    assert find("修25") == [] and find("予25") == []
+
+
+def test_リンク先のパスやURLは_検索にも抜き書きにも出ない(tmp_path):
+    idx, _ = _版(tmp_path, {"a.md": "# 甲\n\n原本: [報告.pdf](<../理事会議事録/(旧)/報告.pdf>)\n\n[戦史](https://example.com/secretword) の話。\n"})
+    assert not idx.search("理事会", coll="c") and not idx.search("secretword", coll="c")
+    r = idx.search("戦史", coll="c")
+    assert len(r) == 1 and "example.com" not in r[0]["snippet"] and "戦史" in r[0]["snippet"]

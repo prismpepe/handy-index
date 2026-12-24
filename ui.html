@@ -117,7 +117,7 @@ progress { flex: 1; }
   <button id="btnAbout">このアプリについて</button></div>
 <div id="tabs"><button class="tab on" id="tabSearch">検索</button><button class="tab" id="tabColl" title="検索する文書の置き場所（対象）を足し、索引を作る・更新する・消す">対象・索引</button><button class="tab" id="tabTheme" title="テーマごとに、文書の場所を集めて、AI に渡す形や、ブログの原稿の形で書き出します">選定リスト <span id="tabCount"></span></button></div>
 <div id="paneSearch">
-<div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。日本語は 2 文字以上）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
+<div id="bar"><input type="text" id="q" placeholder="探す語（空白で AND、OR、-語 で除外、&quot;語句&quot;。フォルダーは「場所」で絞る）" autofocus><button class="primary" id="btnGo">探す</button><button id="btnAll" title="語を入れずに、下の絞り込みに合う文書を、すべて一覧にします">すべて表示</button></div>
 <div id="filters">
   <label>対象 <select id="fColl"></select></label>
   <label>種類 <select id="fKind"><option value="">すべて</option></select></label>
@@ -316,7 +316,7 @@ async function doSearch(more) {
   if (more === true && last && last.results) p.offset = last.results.length;
   const r = await api.search(p);
   $('welcome').hidden = true;
-  if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; return; }
+  if (r.error) { setSummary(r.error, true); $('items').innerHTML = ''; $('bulk').hidden = true; return; }
   if (more === true && last && last.results) {              // 続きを、いまの一覧の後ろに足す（選んでいる文書は、そのまま）
     const base = last.results.length;
     last.results = last.results.concat(r.results); last.total = r.total; last.under = r.under; last.count = last.results.length;
